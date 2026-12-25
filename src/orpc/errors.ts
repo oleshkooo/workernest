@@ -1,6 +1,6 @@
 import { ORPCError, ValidationError } from '@orpc/server'
 
-import { BadRequestError, HttpError, joinPath } from '../errors'
+import { BadRequestError, HttpError, isHttpError, joinPath } from '../errors'
 
 type InputFailure = ORPCError<'BAD_REQUEST', unknown> & { readonly cause: ValidationError }
 
@@ -37,8 +37,4 @@ export function toOrpcError(error: unknown): unknown {
 
     const { code, status, message, data, cause } = error
     return new ORPCError(code, { status, message, data, cause })
-}
-
-function isHttpError(error: unknown): error is HttpError {
-    return error instanceof HttpError
 }

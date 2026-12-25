@@ -1,6 +1,6 @@
 # workernest
 
-Nest-like modules, typed dependency injection, guards, cron jobs and queues for Cloudflare Workers.
+Nest-like modules, typed dependency injection, guards, cron jobs, queues and MCP servers for Cloudflare Workers.
 It uses no decorators and no `reflect-metadata`, since esbuild, which bundles Workers, does not emit decorator metadata.
 
 ```bash
@@ -10,15 +10,17 @@ npm install workernest
 The package is ESM only.
 Install what the parts you import need:
 
-| Import                         | What it holds                                                                   | Also install                            |
-| ------------------------------ | ------------------------------------------------------------------------------- | --------------------------------------- |
-| `workernest`                   | modules, containers, `createApp`, guards, filters, errors, config, cron, queues | `zod` for `ConfigService`               |
-| `workernest/testing`           | `createTestingModule` for modules without a server                              |                                         |
-| `workernest/orpc`              | a REST API from oRPC procedures                                                 | `@orpc/server`, `@orpc/openapi`, `hono` |
-| `workernest/orpc/testing`      | the same module testing, plus a typed caller for the procedures                 | `@orpc/server`, `@orpc/openapi`, `hono` |
-| `workernest/cloudflare-access` | `AccessTokenVerifier` for Cloudflare Access tokens                              | `jose`, `zod`                           |
+| Import                         | What it holds                                                                   | Also install                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `workernest`                   | modules, containers, `createApp`, guards, filters, errors, config, cron, queues | `zod` for `ConfigService`                                                             |
+| `workernest/testing`           | `createTestingModule` for modules without a server                              |                                                                                       |
+| `workernest/orpc`              | a REST API from oRPC procedures                                                 | `@orpc/server`, `@orpc/openapi`, `hono`                                               |
+| `workernest/orpc/testing`      | the same module testing, plus a typed caller for the procedures                 | `@orpc/server`, `@orpc/openapi`, `hono`                                               |
+| `workernest/mcp`               | an MCP server whose tools live in controllers, behind Google sign-in            | `@modelcontextprotocol/server`, `agents`, `@cloudflare/workers-oauth-provider`, `zod` |
+| `workernest/mcp/testing`       | `mintAccessToken` for tests of an MCP server                                    | the same as `workernest/mcp`                                                          |
+| `workernest/cloudflare-access` | `AccessTokenVerifier` for Cloudflare Access tokens                              | `jose`, `zod`                                                                         |
 
-The Worker needs the `nodejs_compat` compatibility flag, since background tasks use `AsyncLocalStorage`.
+The Worker needs the `nodejs_compat` or `nodejs_als` compatibility flag, since background tasks use `AsyncLocalStorage`.
 
 ## A small API
 
@@ -93,6 +95,116 @@ export default createApp(AppModule, { http: serveProcedures() })
 
 `serveProcedures({ cors, routes, maxBodyBytes })` refuses a change whose `Origin` is neither the API's own nor allowed by `cors` (403), and a body over `maxBodyBytes`, 16 MiB by default (413).
 
+## An MCP server
+
+```ts
+import { ConfigService, createApp, defineModule, Token } from 'workernest'
+import { defineTool, serveMcp, ToolError, ToolKind, type GoogleAccount, type UserDirectory } from 'workernest/mcp'
+import { z } from 'zod'
+
+interface User {
+    readonly id: string
+}
+
+const CURRENT_USER = new Token<User>('CURRENT_USER', { lifetime: 'scoped' })
+
+const findNote = defineTool({
+    name: 'find_note',
+    title: 'Find note',
+    description: 'Finds a note of the signed-in user by its id.',
+    kind: ToolKind.Read,
+    idempotent: true,
+    input: z.object({ id: z.string() }),
+    output: z.object({ text: z.string() }),
+})
+
+class AppConfig extends ConfigService(
+    z.object({
+        GOOGLE_CLIENT_ID: z.string(),
+        GOOGLE_CLIENT_SECRET: z.string(),
+        STATE_SECRET: z.string(),
+        ALLOWED_EMAILS: z.array(z.string()),
+    }),
+) {}
+
+class Users implements UserDirectory<User> {
+    static readonly deps = [AppConfig] as const
+
+    constructor(private readonly config: AppConfig) {}
+
+    findUser({ googleSub, email }: GoogleAccount): User | undefined {
+        return this.config.values.ALLOWED_EMAILS.includes(email) ? { id: `google-${googleSub}` } : undefined
+    }
+}
+
+class NoteService {
+    static readonly deps = [CURRENT_USER] as const
+    static readonly lifetime = 'scoped'
+
+    constructor(private readonly user: User) {}
+
+    find(id: string): string {
+        if (id !== '1') throw new ToolError(`No note ${id}`, { reason: 'not_found', field: 'id' })
+        return `The first note of ${this.user.id}`
+    }
+}
+
+class NoteController {
+    static readonly deps = [NoteService] as const
+    static readonly lifetime = 'scoped'
+
+    constructor(private readonly notes: NoteService) {}
+
+    find = findNote.handler(({ id }) => {
+        const text = this.notes.find(id)
+        return { summary: text, data: { text } }
+    })
+}
+
+const AppModule = defineModule('app', {
+    providers: [AppConfig, Users, NoteService],
+    controllers: { notes: NoteController },
+})
+
+export default createApp(AppModule, {
+    http: serveMcp({
+        name: 'notes',
+        title: 'Notes',
+        version: '1.0.0',
+        users: Users,
+        currentUser: CURRENT_USER,
+        signIn: container => {
+            const { values } = container.get(AppConfig)
+            return {
+                googleClientId: values.GOOGLE_CLIENT_ID,
+                googleClientSecret: values.GOOGLE_CLIENT_SECRET,
+                stateSecret: values.STATE_SECRET,
+                allowedClientIds: ['https://claude.ai/oauth/mcp-oauth-client-metadata'],
+            }
+        },
+    }),
+})
+```
+
+- The server answers at `/mcp`, and OAuth uses `/authorize`, `/callback` and `/oauth/token`.
+  Register `https://<your host>/callback` as a redirect URI of the Google client.
+- The Worker needs a KV namespace bound as `OAUTH_KV`, where the OAuth provider keeps grants for 90 days.
+- `STATE_SECRET` is at least 32 random bytes in base64, such as from `openssl rand -base64 32`.
+- `allowedClientIds` lists the MCP clients that may connect, by the URL of their client metadata document.
+- `users.findUser` runs at sign-in and on every request, so a user you remove loses access at once.
+  `users.findUserByOldGrant`, when present, gets the stored props of a grant that holds no Google account.
+- `currentUser` is a scoped token that holds the user, so a scoped service can depend on it.
+- A handler gets the parsed input and `{ container, request, user, now }`, and returns `summary` for the model, `data` that fits `output`, and optional `counts` for the log.
+- A `ToolError`, and an `HttpError` below 500, reach the model with their message.
+  Any other error answers with a request id only, and the log has its class and stack frames, never its message.
+- Guards, interceptors and filters of `createApp` run around every tool call, with the path `[<controller route>, <tool name>]`.
+- `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
+  When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.
+- `prime: { module: AppModule, env, user }` runs a sign-in check, `tools/list` and one read tool without arguments while the isolate starts, on the stand-in bindings you pass.
+  It moves work out of the first request; a failure goes to the log as `prime_failed` and breaks nothing.
+
+`agents` asks for `@modelcontextprotocol/sdk` as a peer, which `workernest/mcp` does not use.
+
 ## Tests
 
 ```ts
@@ -106,6 +218,9 @@ await app.caller().notes.find({ id: '1' })
 ```
 
 `app.findPublicProcedures()` lists the procedures an anonymous caller gets through, so a test can keep that list fixed.
+
+`createTestingModule` from `workernest/testing` also serves the tools of an MCP server: `controllers().notes.find.run(input, context)` calls one without HTTP.
+For a test through HTTP, `mintAccessToken({ app, env, origin, userId, props })` from `workernest/mcp/testing` gives a bearer token, where `props` is `{ googleSub, email }`.
 
 ## Development
 

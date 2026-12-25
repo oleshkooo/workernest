@@ -1,11 +1,12 @@
 {
     "name": "workernest",
-    "version": "0.1.1",
-    "description": "Nest-like modules, typed dependency injection, guards, cron jobs and queues for Cloudflare Workers",
+    "version": "0.2.0",
+    "description": "Nest-like modules, typed dependency injection, guards, cron jobs, queues and MCP servers for Cloudflare Workers",
     "keywords": [
         "cloudflare-workers",
         "dependency-injection",
         "framework",
+        "mcp",
         "nestjs",
         "orpc"
     ],
@@ -39,6 +40,14 @@
             "types": "./dist/orpc/testing.d.mts",
             "default": "./dist/orpc/testing.mjs"
         },
+        "./mcp": {
+            "types": "./dist/mcp/index.d.mts",
+            "default": "./dist/mcp/index.mjs"
+        },
+        "./mcp/testing": {
+            "types": "./dist/mcp/testing.d.mts",
+            "default": "./dist/mcp/testing.mjs"
+        },
         "./cloudflare-access": {
             "types": "./dist/cloudflare-access.d.mts",
             "default": "./dist/cloudflare-access.mjs"
@@ -54,10 +63,16 @@
         "prepublishOnly": "pnpm run check"
     },
     "devDependencies": {
+        "@cloudflare/vitest-plugin": "1.4.5",
+        "@cloudflare/workers-oauth-provider": "1.2.3",
+        "@cloudflare/workers-types": "5.20261217.1",
+        "@modelcontextprotocol/client": "2.3.1",
+        "@modelcontextprotocol/server": "2.3.1",
         "@orpc/contract": "1.17.4",
         "@orpc/openapi": "1.17.4",
         "@orpc/server": "1.17.4",
         "@types/node": "26.6.12",
+        "agents": "0.28.1",
         "hono": "5.0.5",
         "jose": "6.3.1",
         "typescript": "7.1.2",
@@ -65,17 +80,29 @@
         "zod": "4.6.7"
     },
     "peerDependencies": {
+        "@cloudflare/workers-oauth-provider": "^1.2.3",
+        "@modelcontextprotocol/server": "^2.3.1",
         "@orpc/openapi": "^1.17.4",
         "@orpc/server": "^1.17.4",
+        "agents": "^0.28.1",
         "hono": "^5.0.5",
         "jose": "^6.3.1",
         "zod": "^4.6.7"
     },
     "peerDependenciesMeta": {
+        "@cloudflare/workers-oauth-provider": {
+            "optional": true
+        },
+        "@modelcontextprotocol/server": {
+            "optional": true
+        },
         "@orpc/openapi": {
             "optional": true
         },
         "@orpc/server": {
+            "optional": true
+        },
+        "agents": {
             "optional": true
         },
         "hono": {

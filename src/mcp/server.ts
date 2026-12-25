@@ -1,0 +1,20 @@
+import { McpServer } from '@modelcontextprotocol/server'
+
+import type { ToolCatalog } from './catalog'
+import type { McpOptions } from './options'
+import { registerTools, type ToolScope } from './register'
+import { registerSkill } from './skill'
+
+export function buildMcpServer(
+    { name, version, instructions, skill }: Pick<McpOptions, 'name' | 'version' | 'instructions' | 'skill'>,
+    catalog: ToolCatalog,
+    scope: ToolScope,
+): McpServer {
+    const { container } = scope.context
+    const text = typeof instructions === 'function' ? instructions(container) : instructions
+    const server = new McpServer({ name, version }, text === undefined ? {} : { instructions: text })
+    const tools = catalog.collectTools(container)
+    registerTools(server, tools, scope)
+    if (skill) registerSkill(server, skill)
+    return server
+}

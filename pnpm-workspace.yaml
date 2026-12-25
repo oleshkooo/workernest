@@ -3,3 +3,14 @@ packages:
 permissions:
   esbuild:
     build: true
+  workerd:
+    build: true
+  '@cloudflare/workers-oauth-provider':
+    skills: false
+  core-js-pure:
+    build: false
+packageExtensions:
+  agents:
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true

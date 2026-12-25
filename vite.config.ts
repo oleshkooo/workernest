@@ -1,11 +1,43 @@
+import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vite-plus'
+
+import { TEST_BINDINGS } from './src/mcp/test/bindings'
+
+const MCP_TESTS = 'src/mcp/**/*.test.ts'
 
 export default defineConfig({
     pack: {
-        entry: ['src/index.ts', 'src/di/testing.ts', 'src/orpc/index.ts', 'src/orpc/testing.ts', 'src/cloudflare-access.ts'],
+        entry: [
+            'src/index.ts',
+            'src/di/testing.ts',
+            'src/orpc/index.ts',
+            'src/orpc/testing.ts',
+            'src/mcp/index.ts',
+            'src/mcp/testing.ts',
+            'src/cloudflare-access.ts',
+        ],
         format: ['esm'],
         dts: true,
         clean: true,
+    },
+    test: {
+        projects: [
+            { test: { name: 'node', include: ['src/**/*.test.ts'], exclude: [MCP_TESTS] } },
+            {
+                plugins: [
+                    cloudflareTest({
+                        main: './src/mcp/test/worker.ts',
+                        miniflare: {
+                            compatibilityDate: '2026-10-19',
+                            compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+                            kvNamespaces: ['OAUTH_KV'],
+                            bindings: TEST_BINDINGS,
+                        },
+                    }),
+                ],
+                test: { name: 'workerd', include: [MCP_TESTS], testTimeout: 20_000 },
+            },
+        ],
     },
     fmt: {
         printWidth: 130,
@@ -51,7 +83,7 @@ export default defineConfig({
             'eslint/no-console': [
                 'error',
                 {
-                    allow: ['warn', 'error'],
+                    allow: ['info', 'warn', 'error'],
                 },
             ],
             'eslint/eqeqeq': 'error',
@@ -100,6 +132,10 @@ export default defineConfig({
                 files: ['**/*.test.ts', '**/test/**'],
                 plugins: ['vitest'],
                 rules: {
+                    'vitest/expect-expect': [
+                        'error',
+                        { assertFunctionNames: ['expect', 'expectTypeOf', 'expectPage', 'expectClientError'] },
+                    ],
                     'typescript/no-unsafe-argument': 'off',
                     'typescript/no-unsafe-assignment': 'off',
                     'typescript/no-unsafe-call': 'off',

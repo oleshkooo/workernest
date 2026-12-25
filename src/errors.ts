@@ -70,6 +70,10 @@ export class TooManyRequestsError extends HttpError<'TOO_MANY_REQUESTS', undefin
     }
 }
 
+export function isHttpError(error: unknown): error is HttpError {
+    return error instanceof HttpError
+}
+
 function isErrorStatus(status: number): boolean {
     return status >= 400 && status <= 599
 }

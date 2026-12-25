@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createThing, listThings, OLD_GRANT_USER, ThingModule, ThingService } from './test/app'
+import { createApp, defineModule, type ExceptionFilter } from '../index'
+import { DETACHED_CONTEXT } from './auth/provider'
+import { defineTool, serveMcp } from './index'
+import { createThing, listThings, mcpOptions, OLD_GRANT_USER, ThingModule, ThingService } from './test/app'
 import { TEST_BINDINGS } from './test/bindings'
 import { buildSender, buildRpcRequest, clearStorage, MCP_URL, MEMBER, mintToken, sendToWorker, silenceConsole } from './test/flow'
 import { buildToolSchema } from './tool'
@@ -28,6 +33,12 @@ async function call(client: Client, name: string, input: Record<string, unknown>
     const { isError = false, content, structuredContent } = await client.callTool({ name, arguments: input })
     const [block] = content
     return { isError, text: block?.type === 'text' ? block.text : undefined, data: structuredContent }
+}
+
+async function readRpcResult(response: Response) {
+    const text = await response.text()
+    const data = text.startsWith('{') ? text : (/^data: (\{.*)$/m.exec(text)?.[1] ?? '{}')
+    return JSON.parse(data).result
 }
 
 function findToolLines(): unknown[] {
@@ -59,7 +70,7 @@ describe('serveMcp', () => {
             inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
         })
         expect(client.getServerVersion()).toMatchObject({ name: 'things', version: '1.2.3' })
-        expect(client.getInstructions()).toBe('Dates are local to Europe/Kyiv.')
+        expect(client.getInstructions()).toBe('Dates are local to UTC.')
         expect(await call(client, 'list_things')).toEqual({ isError: false, text: 'Things: 0.', data: { things: [] } })
     })
 
@@ -102,10 +113,37 @@ describe('serveMcp', () => {
 
     it('serves the skill with the digest of its file', async () => {
         const token = await mintToken()
-        const uri = 'skill://team-things/SKILL.md'
-        const read = await sendToWorker(MCP_URL, buildRpcRequest(token, 'resources/read', { uri }))
+        const params = { uri: 'skill://team-things/SKILL.md' }
+        const read = await sendToWorker(MCP_URL, buildRpcRequest(token, 'resources/read', params))
+        const { contents } = await readRpcResult(read)
+        const got = await sendToWorker(MCP_URL, buildRpcRequest(token, 'skills/get', params))
+        const { skill } = await readRpcResult(got)
 
-        expect(await read.text()).toContain('description: \\"Use when testing: covers')
+        expect(contents[0].text).toContain('description: "Use when testing: covers')
+        expect(skill.resources[0].digest).toBe(`sha256:${createHash('sha256').update(contents[0].text).digest('hex')}`)
+    })
+
+    it('serves signed-in users while the sign-in settings are broken', async () => {
+        const send = buildSender(
+            {},
+            {
+                signIn: () => {
+                    throw new Error('No Google client')
+                },
+            },
+        )
+        const response = await send(MCP_URL, buildRpcRequest(await mintToken(), 'tools/list'))
+
+        expect(response.status).toBe(200)
+    })
+
+    it('keeps the providers of the isolate between requests with a fresh env object', async () => {
+        const token = await mintToken()
+        const send = buildSender({})
+        await send(MCP_URL, buildRpcRequest(token, 'tools/call', { name: 'create_thing', arguments: { name: 'lamp' } }))
+        const listed = await send(MCP_URL, buildRpcRequest(token, 'tools/call', { name: 'list_things', arguments: {} }))
+
+        expect(await listed.text()).toContain('Things: 1.')
     })
 
     it('refuses a body over the size limit', async () => {
@@ -155,14 +193,54 @@ describe('tool calls', () => {
         expect(findToolLines()).toEqual([expect.objectContaining({ tool: 'create_thing', outcome: 'invalid_input' })])
     })
 
-    it('runs the guards of the app and shows the message of an HttpError', async () => {
+    it.each([
+        ['a guard that refuses', 'forbidden', 'Forbidden'],
+        ['an HttpError', 'reserved', 'This name is reserved'],
+    ])('answers with the message of %s', async (_, name, text) => {
         const client = await connect(await mintToken())
 
-        expect(await call(client, 'create_thing', { name: 'forbidden' })).toMatchObject({ isError: true, text: 'Forbidden' })
-        expect(await call(client, 'create_thing', { name: 'reserved' })).toMatchObject({
-            isError: true,
-            text: 'This name is reserved',
+        expect(await call(client, 'create_thing', { name })).toMatchObject({ isError: true, text })
+    })
+
+    it('gives the handler the context of the app', async () => {
+        const seen: unknown[] = []
+        const show = defineTool({ ...listThings, name: 'show_context' }).handler((_, context) => {
+            seen.push(context)
+            return { summary: '', data: { things: [] } }
         })
+        class ShowController {
+            show = show
+        }
+        const module = defineModule('show', { imports: [ThingModule], controllers: { show: ShowController } })
+        const app = createApp(module, { http: serveMcp(mcpOptions), context: base => ({ ...base, tenant: 'acme' }) })
+        const request = new Request(
+            MCP_URL,
+            buildRpcRequest(await mintToken(), 'tools/call', { name: 'show_context', arguments: {} }),
+        )
+        const response = await app.fetch(request, env, DETACHED_CONTEXT)
+        await response.text()
+
+        expect(seen).toEqual([expect.objectContaining({ tenant: 'acme', user: expect.anything() })])
+    })
+
+    it('passes output that breaks the schema through the filters', async () => {
+        const caught: unknown[] = []
+        class RecordingFilter implements ExceptionFilter {
+            catch(error: unknown): void {
+                caught.push(error)
+            }
+        }
+        vi.spyOn(ThingService.prototype, 'list').mockResolvedValue(JSON.parse('[{}]'))
+        const module = defineModule('filtered', { imports: [ThingModule], providers: [RecordingFilter] })
+        const app = createApp(module, { http: serveMcp(mcpOptions), filters: [RecordingFilter] })
+        const request = new Request(
+            MCP_URL,
+            buildRpcRequest(await mintToken(), 'tools/call', { name: 'list_things', arguments: {} }),
+        )
+        const response = await app.fetch(request, env, DETACHED_CONTEXT)
+        await response.text()
+
+        expect(caught).toEqual([expect.objectContaining({ name: 'OutputValidationError' })])
     })
 })
 

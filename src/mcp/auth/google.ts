@@ -2,7 +2,17 @@ import * as z from 'zod'
 
 import { fromBase64url, parseJsonBytes } from './encoding'
 
-export type GoogleErrorReason = (typeof GOOGLE_OAUTH_ERRORS)[number] | 'other' | 'network' | 'timeout' | 'bad_id_token'
+enum GoogleErrorReason {
+    InvalidClient = 'invalid_client',
+    InvalidGrant = 'invalid_grant',
+    InvalidRequest = 'invalid_request',
+    RedirectUriMismatch = 'redirect_uri_mismatch',
+    UnauthorizedClient = 'unauthorized_client',
+    BadIdToken = 'bad_id_token',
+    Network = 'network',
+    Timeout = 'timeout',
+    Other = 'other',
+}
 
 export type GoogleAccount = z.infer<typeof googleAccountSchema>
 
@@ -15,11 +25,11 @@ const TIMEOUT_MS = 10_000
 const CLOCK_SKEW_SECONDS = 60
 const GMAIL_SUFFIX = '@gmail.com'
 const GOOGLE_OAUTH_ERRORS = [
-    'invalid_client',
-    'invalid_grant',
-    'invalid_request',
-    'redirect_uri_mismatch',
-    'unauthorized_client',
+    GoogleErrorReason.InvalidClient,
+    GoogleErrorReason.InvalidGrant,
+    GoogleErrorReason.InvalidRequest,
+    GoogleErrorReason.RedirectUriMismatch,
+    GoogleErrorReason.UnauthorizedClient,
 ] as const
 
 const googleIdSchema = z.string().regex(/^\d+$/)
@@ -74,10 +84,12 @@ export async function fetchGoogleAccount(input: {
         grant_type: 'authorization_code',
     })
     const idToken = await readIdToken(response)
-    const claims = claimsSchema.safeParse(parseIdToken(idToken))
+    const payload = parseIdToken(idToken)
+    const claims = claimsSchema.safeParse(payload)
     if (!claims.success || claims.data.aud !== input.clientId || claims.data.exp + CLOCK_SKEW_SECONDS <= input.now) {
-        throw new GoogleError(response.status, 'bad_id_token')
+        throw new GoogleError(response.status, GoogleErrorReason.BadIdToken)
     }
+
     const email = normalizeEmail(claims.data.email)
     return ownsEmail(email, claims.data) ? { googleSub: claims.data.sub, email } : undefined
 }
@@ -99,7 +111,7 @@ async function postToGoogle(fields: Record<string, string>): Promise<Response> {
             signal: AbortSignal.timeout(TIMEOUT_MS),
         })
     } catch (error) {
-        throw new GoogleError(null, isTimeout(error) ? 'timeout' : 'network')
+        throw new GoogleError(null, isTimeout(error) ? GoogleErrorReason.Timeout : GoogleErrorReason.Network)
     }
 }
 
@@ -107,13 +119,15 @@ async function readIdToken(response: Response): Promise<string> {
     const body: unknown = await response.json().catch(() => undefined)
     const parsed = tokenSchema.safeParse(body)
     if (response.ok && parsed.success) return parsed.data.id_token
+
     const oauthError = oauthErrorSchema.safeParse(body)
-    throw new GoogleError(response.status, oauthError.success ? oauthError.data.error : 'other')
+    throw new GoogleError(response.status, oauthError.success ? oauthError.data.error : GoogleErrorReason.Other)
 }
 
 function parseIdToken(idToken: string): unknown {
     const [, payload, signature, ...rest] = idToken.split('.')
     if (payload === undefined || signature === undefined || rest.length > 0) return undefined
+
     const bytes = fromBase64url(payload)
     return bytes === undefined ? undefined : parseJsonBytes(bytes)
 }

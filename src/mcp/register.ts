@@ -1,5 +1,5 @@
 import type { CallToolResult, McpServer, StandardSchemaWithJSON } from '@modelcontextprotocol/server'
-import { z } from 'zod'
+import type { z } from 'zod'
 
 import { isHttpError } from '../errors'
 import type { RoutedTool } from './catalog'
@@ -7,7 +7,7 @@ import { ToolError, type ToolErrorDetails } from './errors'
 import { namesInputPath } from './input-path'
 import { describeError } from './log'
 import type { McpContext } from './options'
-import { buildToolAnnotations, JSON_SCHEMA_TARGET, type JsonSchema, type ToolContract } from './tool'
+import { buildToolAnnotations, JSON_SCHEMA_TARGET, type JsonSchema, type ToolContract, type ToolOutput } from './tool'
 import type { RequestTrace } from './trace'
 
 export enum Outcome {
@@ -22,7 +22,11 @@ type JsonSchemaConverter = StandardSchemaWithJSON['~standard']['jsonSchema']
 type JsonSchemaOptions = Parameters<JsonSchemaConverter['input']>[0]
 type JsonSchemaSide = keyof JsonSchemaConverter
 
-export type RunTool = (tool: RoutedTool, input: Record<string, unknown>, context: McpContext) => Promise<unknown>
+export type RunTool = (
+    tool: RoutedTool,
+    input: Record<string, unknown>,
+    context: McpContext,
+) => Promise<ToolOutput<Record<string, unknown>>>
 
 export interface ToolLog {
     info(line: object): void
@@ -41,20 +45,17 @@ interface ToolCall extends ToolScope {
     readonly startedAt: number
 }
 
-interface CallFacts extends Partial<ToolErrorDetails> {
+interface LoggedDetails {
+    readonly reason?: string | undefined
+    readonly field?: string | undefined
+}
+
+interface CallFacts extends LoggedDetails {
     readonly counts?: Readonly<Record<string, number>> | undefined
 }
 
 const FIRST_SERVER_ERROR_STATUS = 500
-const toolOutputSchema = z.object({
-    summary: z.string(),
-    data: z.unknown(),
-    counts: z.record(z.string(), z.number()).optional(),
-})
-
-class OutputValidationError extends Error {
-    override readonly name = 'OutputValidationError'
-}
+const LOGGABLE_REASON_REGEX = /^\w+$/
 
 export function registerTools(server: McpServer, tools: readonly RoutedTool[], scope: ToolScope): void {
     for (const tool of tools) {
@@ -113,31 +114,27 @@ function deepFreeze<T>(value: T): T {
 
 async function answerCall(call: ToolCall, input: Record<string, unknown>): Promise<CallToolResult> {
     try {
-        const returned = await call.runTool(call.tool, input, call.context)
-        const { summary, data, counts } = toolOutputSchema.parse(returned)
-        const structuredContent = parseOutput(call.tool.contract, data)
+        const { summary, data, counts } = await call.runTool(call.tool, input, call.context)
         logCall(call, Outcome.Ok, { counts })
-        return { content: [{ type: 'text', text: summary }], structuredContent }
+        return { content: [{ type: 'text', text: summary }], structuredContent: data }
     } catch (error) {
         return answerFailedCall(call, error)
     }
 }
 
-function parseOutput({ name, output }: ToolContract, data: unknown): Record<string, unknown> {
-    const parsed = output.safeParse(data)
-    if (!parsed.success) throw new OutputValidationError(`The output of ${name} breaks its output schema`)
-    return parsed.data
-}
-
 function answerFailedCall(call: ToolCall, error: unknown): CallToolResult {
     if (error instanceof ToolError) {
-        logCall(call, Outcome.Refused, pickLoggedDetails(error, call.tool.schema.input))
+        const details = pickLoggedDetails(error, call.tool.schema.input)
+        logCall(call, Outcome.Refused, details)
         return buildErrorResult(error.message)
     }
+
     if (isHttpError(error) && error.status < FIRST_SERVER_ERROR_STATUS) {
-        logCall(call, Outcome.Refused, { reason: error.code })
+        const details = pickLoggedDetails({ reason: error.code }, call.tool.schema.input)
+        logCall(call, Outcome.Refused, details)
         return buildErrorResult(error.message)
     }
+
     const { requestId } = call.trace
     call.log.error({ event: 'tool_error', tool: call.tool.contract.name, requestId, ...describeError(error) })
     logCall(call, Outcome.Failed)
@@ -149,8 +146,11 @@ function logCall(call: ToolCall, outcome: Outcome, { counts, ...details }: CallF
     call.log.info({ event: 'tool', tool: call.tool.contract.name, ms, outcome, counts, ...details, ...call.trace })
 }
 
-function pickLoggedDetails({ reason, field }: ToolError, inputJson: JsonSchema): ToolErrorDetails {
-    return field !== undefined && namesInputPath(inputJson, field) ? { reason, field } : { reason }
+function pickLoggedDetails({ reason, field }: ToolErrorDetails, inputJson: JsonSchema): LoggedDetails {
+    return {
+        reason: LOGGABLE_REASON_REGEX.test(reason) ? reason : undefined,
+        field: field !== undefined && namesInputPath(inputJson, field) ? field : undefined,
+    }
 }
 
 function buildErrorResult(text: string): CallToolResult {

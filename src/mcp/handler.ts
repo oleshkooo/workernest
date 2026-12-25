@@ -53,6 +53,7 @@ export function createMcpApi({ openContext, openServer, takePrimeResult }: McpAp
     const openRequestServer = ({ requestInfo }: McpRequestContext): McpServer => {
         const context = requestInfo && contexts.get(requestInfo)
         if (!context) throw new Error('No user for this MCP request')
+
         return openServer(context, traceRequest(requestInfo))
     }
     const handler = createMcpHandler(openRequestServer, {
@@ -81,6 +82,7 @@ export function createMcpApi({ openContext, openServer, takePrimeResult }: McpAp
 
 async function readJsonBody(request: Request): Promise<unknown> {
     if (request.method !== 'POST') return undefined
+
     try {
         const read = await readRequestBody(request.clone(), DEFAULT_MAX_REQUEST_BODY_SIZE)
         return read.tooLarge || read.text === '' ? undefined : JSON.parse(read.text)
@@ -91,6 +93,7 @@ async function readJsonBody(request: Request): Promise<unknown> {
 
 function readRpcMethod(body: unknown): string {
     if (Array.isArray(body)) return 'batch'
+
     const method = typeof body === 'object' && body !== null && 'method' in body ? body.method : undefined
     return typeof method === 'string' && LOGGED_METHODS.has(method) ? method : UNKNOWN_METHOD
 }

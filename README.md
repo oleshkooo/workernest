@@ -21,6 +21,7 @@ Install what the parts you import need:
 | `workernest/cloudflare-access` | `AccessTokenVerifier` for Cloudflare Access tokens                              | `jose`, `zod`                                                                         |
 
 The Worker needs the `nodejs_compat` or `nodejs_als` compatibility flag, since background tasks use `AsyncLocalStorage`.
+`workernest/mcp` also needs `global_fetch_strictly_public`, since it reads the metadata document of each MCP client, and refuses to start without it.
 
 ## A small API
 
@@ -99,7 +100,7 @@ export default createApp(AppModule, { http: serveProcedures() })
 
 ```ts
 import { ConfigService, createApp, defineModule, Token } from 'workernest'
-import { defineTool, serveMcp, ToolError, ToolKind, type GoogleAccount, type UserDirectory } from 'workernest/mcp'
+import { defineTool, normalizeEmail, serveMcp, ToolError, ToolKind, type GoogleAccount, type UserDirectory } from 'workernest/mcp'
 import { z } from 'zod'
 
 interface User {
@@ -133,7 +134,8 @@ class Users implements UserDirectory<User> {
     constructor(private readonly config: AppConfig) {}
 
     findUser({ googleSub, email }: GoogleAccount): User | undefined {
-        return this.config.values.ALLOWED_EMAILS.includes(email) ? { id: `google-${googleSub}` } : undefined
+        const allowedEmails = this.config.values.ALLOWED_EMAILS.map(allowed => normalizeEmail(allowed))
+        return allowedEmails.includes(email) ? { id: `google-${googleSub}` } : undefined
     }
 }
 
@@ -191,12 +193,16 @@ export default createApp(AppModule, {
 - The Worker needs a KV namespace bound as `OAUTH_KV`, where the OAuth provider keeps grants for 90 days.
 - `STATE_SECRET` is at least 32 random bytes in base64, such as from `openssl rand -base64 32`.
 - `allowedClientIds` lists the MCP clients that may connect, by the URL of their client metadata document.
+- `signIn` runs at the first sign-in or token request, so its settings can be missing without breaking `/mcp` for users who hold a token, when they sit in a config class of their own.
 - `users.findUser` runs at sign-in and on every request, so a user you remove loses access at once.
+  It gets the email in lower case, so compare it with addresses that went through `normalizeEmail`.
+  A user id must not be empty or contain `:`.
   `users.findUserByOldGrant`, when present, gets the stored props of a grant that holds no Google account.
 - `currentUser` is a scoped token that holds the user, so a scoped service can depend on it.
 - A handler gets the parsed input and `{ container, request, user, now }`, and returns `summary` for the model, `data` that fits `output`, and optional `counts` for the log.
 - A `ToolError`, and an `HttpError` below 500, reach the model with their message.
   Any other error answers with a request id only, and the log has its class and stack frames, never its message.
+  The log also has the `reason` of a `ToolError` when it is one word of letters, digits and underscores, so give it a fixed code, never text from a user.
 - Guards, interceptors and filters of `createApp` run around every tool call, with the path `[<controller route>, <tool name>]`.
 - `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
   When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.

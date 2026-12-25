@@ -18,6 +18,7 @@ export class ToolCatalog {
     collectTools(container: Container): readonly RoutedTool[] {
         const controllers = container.controllers()
         if (typeof controllers !== 'object' || controllers === null) return []
+
         return Object.entries(controllers).flatMap(([route, controller]) =>
             findTools(controller).map(tool => {
                 const { contract } = tool
@@ -38,6 +39,7 @@ export class ToolCatalog {
 
 function findTools(controller: unknown): Tool[] {
     if (typeof controller !== 'object' || controller === null) return []
+
     return Object.values(controller).filter(value => isTool(value))
 }
 

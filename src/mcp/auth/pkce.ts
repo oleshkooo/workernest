@@ -1,5 +1,5 @@
-import { sha256 } from '../hash'
-import { base64url, createToken } from './encoding'
+import { computeSha256 } from '../hash'
+import { encodeBase64url, createToken } from './encoding'
 
 const VERIFIER_BYTES = 48
 
@@ -8,6 +8,6 @@ export function createVerifier(): string {
 }
 
 export async function buildChallenge(verifier: string): Promise<string> {
-    const digest = await sha256(verifier)
-    return base64url(digest)
+    const digest = await computeSha256(verifier)
+    return encodeBase64url(digest)
 }

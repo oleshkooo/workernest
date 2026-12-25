@@ -24,6 +24,7 @@ function collectBranches(node: JsonSchema): JsonSchema[] {
 
 function findChildSchemas(parent: unknown, name: string): JsonSchema[] {
     if (!isJsonSchema(parent) || !Object.hasOwn(parent, name)) return []
+
     const child = parent[name]
     return isJsonSchema(child) ? [child] : []
 }

@@ -1,6 +1,6 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
-import type { McpAppInfo, McpUser, SignInConfig } from '../options'
+import type { McpApp, McpUser, SignInConfig } from '../options'
 import type { GoogleAccount } from './google'
 import type { PageMessage } from './pages'
 import type { Sealing } from './seal'
@@ -8,7 +8,7 @@ import type { Sealing } from './seal'
 export type FindUser = (account: GoogleAccount) => Promise<McpUser | undefined>
 
 export interface AuthContext {
-    readonly app: McpAppInfo
+    readonly app: McpApp
     readonly config: SignInConfig
     readonly findUser: FindUser
     readonly oauth: OAuthHelpers
@@ -29,7 +29,7 @@ export function buildGoogleRedirectUri({ origin }: Pick<AuthContext, 'origin'>):
     return origin + CALLBACK_PATH
 }
 
-export function buildForbiddenPage({ title }: McpAppInfo, message: string): PageMessage {
+export function buildForbiddenPage({ title }: McpApp, message: string): PageMessage {
     return { title: 'Access denied', message: `${message} “${title}”.` }
 }
 

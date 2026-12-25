@@ -5,10 +5,10 @@ import type { Bindings } from '../context'
 import { TOKEN_PATH } from './auth/context'
 import { askProvider, buildProviderOptions, CLOSED_SIGN_IN, DETACHED_CONTEXT } from './auth/provider'
 import type { McpApi } from './handler'
-import type { McpAppInfo } from './options'
+import type { McpApp } from './options'
 
 export interface AccessTokenOptions {
-    readonly app: McpAppInfo
+    readonly app: McpApp
     readonly env: Bindings
     readonly origin: string
     readonly userId: string
@@ -47,6 +47,7 @@ export async function mintAccessToken({ app, env, origin, userId, props }: Acces
         headers: { Authorization: `Basic ${btoa(`${client.clientId}:${client.clientSecret}`)}` },
         body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URI }),
     })
-    const response = await askProvider(new OAuthProvider(options), request, env, DETACHED_CONTEXT)
+    const provider = new OAuthProvider(options)
+    const response = await askProvider(provider, { request, env, context: DETACHED_CONTEXT })
     return tokenResponseSchema.parse(await response.json()).access_token
 }

@@ -1,5 +1,5 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/server'
-import type { z } from 'zod'
+import { z } from 'zod'
 
 import type { McpContext } from './options'
 
@@ -9,11 +9,7 @@ export enum ToolKind {
     Destructive = 'destructive',
 }
 
-export interface ToolOutput<O = unknown> {
-    readonly summary: string
-    readonly data: O
-    readonly counts?: Readonly<Record<string, number>>
-}
+export type ToolOutput<O = unknown> = Omit<z.infer<typeof toolOutputSchema>, 'data'> & { readonly data: O }
 
 export interface ToolContract<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject = z.ZodObject> {
     readonly name: string
@@ -51,6 +47,11 @@ export interface ToolJsonSchema {
 export type ToolJsonSchemas = Readonly<Record<string, ToolJsonSchema>>
 
 export const JSON_SCHEMA_TARGET = 'draft-2020-12'
+const toolOutputSchema = z.object({
+    summary: z.string(),
+    data: z.unknown(),
+    counts: z.record(z.string(), z.number()).optional(),
+})
 
 export class Tool<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject = z.ZodObject> implements ToolRunner<I, O> {
     constructor(
@@ -67,6 +68,14 @@ export function defineTool<I extends z.ZodObject, O extends z.ZodObject>(contrac
     return { ...contract, handler: run => new Tool(contract, { run }) }
 }
 
+export function parseToolOutput({ name, output }: ToolContract, returned: unknown): ToolOutput<Record<string, unknown>> {
+    const answer = toolOutputSchema.safeParse(returned)
+    const data = output.safeParse(answer.data?.data)
+    if (!answer.success || !data.success) throw new OutputValidationError(`The output of ${name} breaks its output schema`)
+
+    return { ...answer.data, data: data.data }
+}
+
 export function buildToolSchemas(contracts: readonly ToolContract[]): ToolJsonSchemas {
     return Object.fromEntries(contracts.map(contract => [contract.name, buildToolSchema(contract)]))
 }
@@ -81,5 +90,10 @@ export function buildToolSchema({ input, output }: Pick<ToolContract, 'input' | 
 export function buildToolAnnotations({ kind, idempotent }: Pick<ToolContract, 'kind' | 'idempotent'>): ToolAnnotations {
     const hints = { idempotentHint: idempotent, openWorldHint: false }
     if (kind === ToolKind.Read) return { ...hints, readOnlyHint: true }
+
     return { ...hints, readOnlyHint: false, destructiveHint: kind === ToolKind.Destructive }
+}
+
+class OutputValidationError extends Error {
+    override readonly name = 'OutputValidationError'
 }

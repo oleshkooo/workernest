@@ -11,6 +11,12 @@ import { TEST_BINDINGS } from './bindings'
 type FetchHandler = (request: Request) => Response | undefined | Promise<Response | undefined>
 type Send = (url: string, init?: RequestInit) => Promise<Response>
 
+interface Decision {
+    readonly handle: string
+    readonly decision?: 'approve' | 'deny'
+    readonly origin?: string
+}
+
 interface GoogleMock {
     readonly claims?: Readonly<Record<string, unknown>>
     readonly tokenError?: string
@@ -27,6 +33,7 @@ export const GOOGLE_CODE = 'google-code-5d1e'
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const MEMBER = { googleSub: '100', email: 'member@gmail.com' }
 export const MEMBER_ID = `google-${MEMBER.googleSub}`
+const member = { id: MEMBER_ID, email: MEMBER.email }
 const CLIENT_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 const LEGACY_VERSION = '2025-11-25'
 const HANDLE_REGEX = /name="handle" value="([^"]+)"/
@@ -101,7 +108,7 @@ function buildIdToken(claims: Readonly<Record<string, unknown>>): string {
     return ['{}', JSON.stringify(payload), 'signature'].map(part => btoa(part).replaceAll('=', '')).join('.')
 }
 
-export const sendToWorker: Send = (url, init) => {
+export function sendToWorker(url: string, init?: RequestInit): Promise<Response> {
     const request = new Request(url, { redirect: 'manual', ...init })
     return exports.default.fetch(request)
 }
@@ -111,8 +118,6 @@ export function buildSender(bindings: Readonly<Record<string, unknown>>, options
     const context = { props: {}, waitUntil: () => undefined, passThroughOnException: () => undefined }
     return (url, init) => app.fetch(new Request(url, { redirect: 'manual', ...init }), { ...env, ...bindings }, context)
 }
-
-const member = { id: MEMBER_ID, email: MEMBER.email }
 
 export class Browser {
     readonly cookies = new Map<string, string>()
@@ -159,13 +164,13 @@ export async function openConsent(browser: Browser): Promise<string> {
     return handle
 }
 
-export function decide(browser: Browser, handle: string, decision = 'approve', origin = ORIGIN): Promise<Response> {
+export function decide(browser: Browser, { handle, decision = 'approve', origin = ORIGIN }: Decision): Promise<Response> {
     return browser.open(`${origin}/authorize`, { method: 'POST', body: new URLSearchParams({ handle, decision }) })
 }
 
 export async function approve(browser: Browser): Promise<URL> {
     const handle = await openConsent(browser)
-    const response = await decide(browser, handle)
+    const response = await decide(browser, { handle })
     return readLocation(response)
 }
 

@@ -15,10 +15,10 @@ export function readCookie(request: Request, name: string): string | undefined {
     return undefined
 }
 
-export function stateCookie(name: string, value: string): string {
+export function buildStateCookie(name: string, value: string): string {
     return `${name}=${value}; ${COOKIE_ATTRIBUTES}; Max-Age=${STATE_TTL_SECONDS}`
 }
 
-export function clearedCookie(name: string): string {
+export function buildClearedCookie(name: string): string {
     return `${name}=; ${COOKIE_ATTRIBUTES}; Max-Age=0`
 }

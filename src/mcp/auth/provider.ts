@@ -4,14 +4,25 @@ import type { Bindings } from '../../context'
 import type { WorkerContext } from '../../http'
 import type { McpApi } from '../handler'
 import { describeError, REQUEST_LOG } from '../log'
+import type { SignInConfig } from '../options'
 import { showConsent, submitConsent } from './authorize'
 import { finishSignIn } from './callback'
 import { AUTHORIZE_PATH, CALLBACK_PATH, MCP_PATH, TOKEN_PATH, type AuthContext } from './context'
-import { clearedCookie, CONSENT_COOKIE, UPSTREAM_COOKIE } from './cookies'
+import { buildClearedCookie, CONSENT_COOKIE, UPSTREAM_COOKIE } from './cookies'
 import { buildMessageResponse, type PageMessage } from './pages'
-import { openStateKey, StateSecretError } from './seal'
+import { openStateKey, readClock, StateSecretError } from './seal'
 
-export type SignIn = Pick<AuthContext, 'app' | 'config' | 'findUser'>
+export interface SignIn extends Pick<AuthContext, 'app' | 'findUser'> {
+    readonly readConfig: () => SignInConfig
+}
+
+export interface WorkerCall {
+    readonly request: Request
+    readonly env: Bindings
+    readonly context: WorkerContext
+}
+
+interface AuthRequestParts extends SignIn, Pick<AuthContext, 'origin' | 'oauth'> {}
 
 interface ProviderInput {
     readonly origin: string
@@ -25,7 +36,7 @@ interface AuthRoute {
 }
 
 export const CLOSED_SIGN_IN: Omit<SignIn, 'app'> = {
-    config: { googleClientId: '', googleClientSecret: '', stateSecret: '', allowedClientIds: [] },
+    readConfig: () => ({ googleClientId: '', googleClientSecret: '', stateSecret: '', allowedClientIds: [] }),
     findUser: () => Promise.resolve(undefined),
 }
 export const DETACHED_CONTEXT: WorkerContext = {
@@ -73,30 +84,27 @@ export function buildProviderOptions({ origin, api, signIn }: ProviderInput): OA
     return options
 }
 
-export function askProvider(
-    provider: OAuthProvider<Bindings>,
-    request: Request,
-    env: Bindings,
-    context: WorkerContext,
-): Promise<Response> {
+export function askProvider(provider: OAuthProvider<Bindings>, { request, env, context }: WorkerCall): Promise<Response> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return provider.fetch(request, env, context as ExecutionContext)
+    return provider.fetch(request, { ...env }, context as ExecutionContext)
 }
 
-async function handleAuthRequest(request: Request, auth: Omit<AuthContext, 'sealing'>): Promise<Response> {
+async function handleAuthRequest(request: Request, { readConfig, ...parts }: AuthRequestParts): Promise<Response> {
     const route = AUTH_ROUTES.get(`${request.method} ${new URL(request.url).pathname}`)
     if (!route) return buildMessageResponse(NOT_FOUND_PAGE, 404)
 
     try {
-        const sealing = { key: await openStateKey(auth.config.stateSecret), origin: auth.origin }
-        return await route.handle(request, { ...auth, sealing })
+        const config = readConfig()
+        const key = await openStateKey(config.stateSecret)
+        const sealing = { key, origin: parts.origin, now: readClock() }
+        return await route.handle(request, { ...parts, config, sealing })
     } catch (error) {
         const line =
             error instanceof StateSecretError
                 ? { event: 'state_secret_invalid' }
                 : { event: 'auth_error', ...describeError(error) }
         REQUEST_LOG.error(line)
-        const headers = new Headers({ 'Set-Cookie': clearedCookie(route.cookie) })
+        const headers = new Headers({ 'Set-Cookie': buildClearedCookie(route.cookie) })
         return buildMessageResponse(FAILURE_PAGE, 500, headers)
     }
 }

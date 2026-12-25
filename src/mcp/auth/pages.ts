@@ -1,13 +1,13 @@
 import type { ConsentDescription } from '@cloudflare/workers-oauth-provider'
 
-import { sha256 } from '../hash'
-import type { McpAppInfo } from '../options'
+import { computeSha256 } from '../hash'
+import type { McpApp } from '../options'
 import { AUTHORIZE_PATH } from './context'
 import { toBase64 } from './encoding'
 
 export interface PageMessage {
-    title: string
-    message: string
+    readonly title: string
+    readonly message: string
 }
 
 interface SafeHtml {
@@ -61,7 +61,7 @@ export function html(strings: TemplateStringsArray, ...values: HtmlValue[]): Saf
     return { kind: 'html', html: (strings[0] ?? '') + rendered.join('') }
 }
 
-export function buildConsentPage(input: { app: McpAppInfo; details: ConsentDescription; handle: string }): string {
+export function buildConsentPage(input: { app: McpApp; details: ConsentDescription; handle: string }): string {
     const { details } = input
     const destination = splitDestination(details.redirectUri)
     return buildDocument(
@@ -80,7 +80,7 @@ export function buildConsentPage(input: { app: McpAppInfo; details: ConsentDescr
     )
 }
 
-export function buildMessagePage(input: PageMessage): string {
+function buildMessagePage(input: PageMessage): string {
     return buildDocument(
         input.title,
         html`<h1>${input.title}</h1>
@@ -112,7 +112,8 @@ export async function buildHtmlResponse(
 }
 
 export function buildMessageResponse(message: PageMessage, status: number, headers?: Headers): Promise<Response> {
-    return buildHtmlResponse(buildMessagePage(message), { status, headers })
+    const page = buildMessagePage(message)
+    return buildHtmlResponse(page, { status, headers })
 }
 
 function describeRequester(details: ConsentDescription): SafeHtml {
@@ -163,6 +164,11 @@ function escapeHtml(text: string): string {
 }
 
 function hashPageStyle(): Promise<string> {
-    styleSource ??= sha256(PAGE_STYLE).then(digest => `sha256-${toBase64(digest)}`)
+    styleSource ??= buildStyleSource()
     return styleSource
+}
+
+async function buildStyleSource(): Promise<string> {
+    const digest = await computeSha256(PAGE_STYLE)
+    return `sha256-${toBase64(digest)}`
 }

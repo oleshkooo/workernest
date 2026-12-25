@@ -1,4 +1,4 @@
-export type { GoogleAccount } from './auth/google'
+export { normalizeEmail, type GoogleAccount } from './auth/google'
 export { ToolError, type ToolErrorDetails } from './errors'
 export type { McpContext, McpOptions, McpUser, PrimeOptions, SignInConfig, UserDirectory, UserDirectoryClass } from './options'
 export { serveMcp } from './serve'

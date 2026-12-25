@@ -31,6 +31,13 @@ import {
     silenceConsole,
 } from './test/flow'
 
+interface ReturnChange {
+    readonly browser?: Browser
+    readonly state?: string
+    readonly origin?: string
+    readonly delayMs?: number
+}
+
 const METADATA_PATH = '/.well-known/oauth-protected-resource/mcp'
 const TEN_MINUTES_MS = 600_000
 const EXPIRED = 'This link has expired'
@@ -140,19 +147,19 @@ describe('consent', () => {
 
     it('sends a denial back to the client', async () => {
         const browser = new Browser()
-        const response = await decide(browser, await openConsent(browser), 'deny')
+        const response = await decide(browser, { handle: await openConsent(browser), decision: 'deny' })
 
         expectClientError(response, 'access_denied')
     })
 
     it.each([
-        ['another browser', async (handle: string) => decide(new Browser(), handle)],
+        ['another browser', async (handle: string) => decide(new Browser(), { handle })],
         [
             'another browser with a consent of its own',
             async (handle: string) => {
                 const other = new Browser()
                 await openConsent(other)
-                return decide(other, handle)
+                return decide(other, { handle })
             },
         ],
     ])('refuses a consent posted from %s', async (_, post) => {
@@ -161,21 +168,24 @@ describe('consent', () => {
         await expectPage(await post(handle), 400, EXPIRED)
     })
 
-    it('refuses a consent of another origin, a changed one, a late one and a second use', async () => {
+    it.each([
+        ['to another origin', (handle: string) => ({ handle, origin: OTHER_ORIGIN }), 0],
+        ['with a changed handle', (handle: string) => ({ handle: `${handle.slice(0, -4)}AAAA` }), 0],
+        ['too late', (handle: string) => ({ handle }), TEN_MINUTES_MS + 1000],
+    ])('refuses a consent posted %s', async (_, buildDecision, delayMs) => {
         const browser = new Browser()
         const handle = await openConsent(browser)
-        const cookies = new Map(browser.cookies)
-        const restore = () => cookies.forEach((value, name) => browser.cookies.set(name, value))
+        vi.setSystemTime(Date.now() + delayMs)
 
-        await expectPage(await decide(browser, handle, 'approve', OTHER_ORIGIN), 400, EXPIRED)
-        restore()
-        await expectPage(await decide(browser, `${handle.slice(0, -4)}AAAA`), 400, EXPIRED)
-        restore()
-        expect((await decide(browser, handle)).status).toBe(302)
-        await expectPage(await decide(browser, handle), 400, EXPIRED)
-        restore()
-        vi.setSystemTime(Date.now() + TEN_MINUTES_MS + 1000)
-        await expectPage(await decide(browser, handle), 400, EXPIRED)
+        await expectPage(await decide(browser, buildDecision(handle)), 400, EXPIRED)
+    })
+
+    it('takes a consent only once', async () => {
+        const browser = new Browser()
+        const handle = await openConsent(browser)
+        await decide(browser, { handle })
+
+        await expectPage(await decide(browser, { handle }), 400, EXPIRED)
     })
 })
 
@@ -218,35 +228,33 @@ describe('sign-in', () => {
         expect(await listStoredKeys()).toEqual([])
     })
 
-    it('tells the client that Google failed and logs only the reason', async () => {
+    it('tells the client that Google refused the code and logs only a known reason', async () => {
         mockGoogle({ tokenError: 'something new' })
-        expectClientError(await signIn(), 'server_error')
-        interceptFetch(({ url }) =>
-            url === GOOGLE_TOKEN_URL ? Promise.reject(new TypeError('Network connection lost')) : undefined,
-        )
-        expectClientError(await signIn(), 'server_error')
 
-        expect(output.error.mock.calls).toEqual([
-            [{ event: 'google_error', status: 400, reason: 'other' }],
-            [{ event: 'google_error', status: null, reason: 'network' }],
-        ])
+        expectClientError(await signIn(), 'server_error')
+        expect(output.error.mock.calls).toEqual([[{ event: 'google_error', status: 400, reason: 'other' }]])
     })
 
-    it('refuses a return from another browser, with another state, to another origin or too late', async () => {
-        const google = mockGoogle()
-        const browser = new Browser()
-        const state = (await approve(browser)).searchParams.get('state') ?? ''
-        const cookies = new Map(browser.cookies)
-        const params = { code: GOOGLE_CODE, state }
-        const restore = () => cookies.forEach((value, name) => browser.cookies.set(name, value))
+    it('tells the client that Google could not be reached', async () => {
+        interceptFetch(({ url }) => (url === GOOGLE_TOKEN_URL ? Promise.reject(new TypeError('connection lost')) : undefined))
 
-        await expectPage(await returnFromGoogle(new Browser(), params), 400, EXPIRED)
-        await expectPage(await returnFromGoogle(browser, { ...params, state: `${state}x` }), 400, EXPIRED)
-        restore()
-        await expectPage(await returnFromGoogle(browser, params, OTHER_ORIGIN), 400, EXPIRED)
-        restore()
-        vi.setSystemTime(Date.now() + TEN_MINUTES_MS + 1000)
-        await expectPage(await returnFromGoogle(browser, params), 400, EXPIRED)
+        expectClientError(await signIn(), 'server_error')
+        expect(output.error.mock.calls).toEqual([[{ event: 'google_error', status: null, reason: 'network' }]])
+    })
+
+    it.each([
+        ['from another browser', { browser: new Browser() }],
+        ['with another state', { state: 'another-state' }],
+        ['to another origin', { origin: OTHER_ORIGIN }],
+        ['too late', { delayMs: TEN_MINUTES_MS + 1000 }],
+    ])('refuses a return %s', async (_, { browser, state, origin, delayMs = 0 }: ReturnChange) => {
+        const google = mockGoogle()
+        const own = new Browser()
+        const approved = await approve(own)
+        vi.setSystemTime(Date.now() + delayMs)
+        const params = { code: GOOGLE_CODE, state: state ?? approved.searchParams.get('state') ?? '' }
+
+        await expectPage(await returnFromGoogle(browser ?? own, params, origin), 400, EXPIRED)
         expect(google).toEqual([])
     })
 
@@ -255,6 +263,14 @@ describe('sign-in', () => {
 
         await expectPage(await send(buildAuthorizeUrl()), 500, 'Something went wrong')
         expect(output.error.mock.calls).toEqual([[{ event: 'state_secret_invalid' }]])
+    })
+
+    it('fails closed when the allowed clients are not a list', async () => {
+        const signInConfig = { googleClientId: 'x', googleClientSecret: 'x', stateSecret: 'x' }
+        const allowedClientIds = JSON.parse('"https://client.example.com/metadata-of-another-client"')
+        const send = buildSender({}, { signIn: () => ({ ...signInConfig, allowedClientIds }) })
+
+        await expectPage(await send(buildAuthorizeUrl()), 500, 'Something went wrong')
     })
 
     it('clears the cookie and hides the cause when the grant cannot be written', async () => {

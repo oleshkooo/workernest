@@ -33,12 +33,12 @@ export interface PrimeOptions<U extends McpUser = McpUser> {
     readonly user: U
 }
 
-export interface McpAppInfo {
+export interface McpApp {
     readonly name: string
     readonly title: string
 }
 
-export interface McpOptions<U extends McpUser = McpUser> extends McpAppInfo {
+export interface McpOptions<U extends McpUser = McpUser> extends McpApp {
     readonly version: string
     readonly instructions?: string | ((container: Container) => string)
     readonly skill?: SkillDefinition

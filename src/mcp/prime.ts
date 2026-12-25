@@ -9,10 +9,10 @@ import { askProvider, buildProviderOptions, CLOSED_SIGN_IN, DETACHED_CONTEXT, ty
 import type { ToolCatalog } from './catalog'
 import type { McpApi, PrimeResult } from './handler'
 import { describeError, REQUEST_LOG } from './log'
-import type { McpAppInfo, McpContext, McpOptions, McpUser, PrimeOptions } from './options'
+import type { McpApp, McpContext, McpOptions, McpUser, PrimeOptions } from './options'
 import { Outcome, type ToolLog } from './register'
 import { buildMcpServer } from './server'
-import { ToolKind, type ToolContract } from './tool'
+import { parseToolOutput, ToolKind, type ToolContract } from './tool'
 import type { RequestTrace } from './trace'
 import { buildUserContext } from './user-context'
 
@@ -63,15 +63,6 @@ export class Priming {
         this.#done = this.#follow(walk)
     }
 
-    static start<U extends McpUser>(options: McpOptions<U>, prime: PrimeOptions<U>, catalog: ToolCatalog): Priming {
-        return new Priming(async enter => {
-            enter(PrimeStep.Auth)
-            await primeAuth(options)
-            enter(PrimeStep.Server)
-            await primeServer(options, prime, { catalog, enter })
-        })
-    }
-
     async reportFailure(): Promise<void> {
         if (this.#reported) return
 
@@ -86,6 +77,7 @@ export class Priming {
 
         this.#taken = true
         if (!this.#settled) return false
+
         return this.#failure ? 'failed' : true
     }
 
@@ -99,16 +91,27 @@ export class Priming {
         }
         this.#settled = true
     }
+
+    static start<U extends McpUser>(options: McpOptions<U>, prime: PrimeOptions<U>, catalog: ToolCatalog): Priming {
+        return new Priming(async enter => {
+            enter(PrimeStep.Auth)
+            await primeAuth(options)
+            enter(PrimeStep.Server)
+            await primeServer(options, prime, { catalog, enter })
+        })
+    }
 }
 
-async function primeAuth(app: McpAppInfo): Promise<void> {
+async function primeAuth(app: McpApp): Promise<void> {
     const signIn: SignIn = { ...CLOSED_SIGN_IN, app: { name: app.name, title: app.title } }
     const provider = new OAuthProvider<Bindings>({
         ...buildProviderOptions({ origin: PRIME_ORIGIN, api: REFUSING_API, signIn }),
         onError: ({ status, headers }) => new Response(null, { status, headers }),
     })
     const requests = PRIME_HEADERS.map(headers => new Request(PRIME_ORIGIN + MCP_PATH, { method: 'POST', headers }))
-    const responses = await Promise.all(requests.map(request => askProvider(provider, request, EMPTY_BINDINGS, DETACHED_CONTEXT)))
+    const responses = await Promise.all(
+        requests.map(request => askProvider(provider, { request, env: EMPTY_BINDINGS, context: DETACHED_CONTEXT })),
+    )
     const unexpected = responses.find(({ status }) => status !== 401)
     if (unexpected) throw new PrimeError(`The OAuth provider answered the prime with ${unexpected.status}`)
 
@@ -126,14 +129,18 @@ async function primeServer<U extends McpUser>(
         context,
         trace: PRIME_TRACE,
         log,
-        runTool: ({ tool }, input) => tool.run(input, context),
+        runTool: async ({ contract, tool }, input) => {
+            const returned = await tool.run(input, context)
+            return parseToolOutput(contract, returned)
+        },
     })
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
     const client = new PrimeClient(clientSide)
     const ask = async (step: PrimeStep, params: Record<string, unknown>): Promise<void> => {
         enter(step)
         const answer = await client.ask(step, params)
-        if (!isSuccess(answer)) throw new PrimeError(`The prime got no result for ${step}`, log.firstCause)
+        const succeeded = isSuccess(answer)
+        if (!succeeded) throw new PrimeError(`The prime got no result for ${step}`, log.firstCause)
     }
     await server.connect(serverSide)
     await clientSide.start()

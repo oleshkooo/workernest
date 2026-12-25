@@ -7,12 +7,13 @@ import type { Pipeline } from '../lifecycle'
 import { googleAccountSchema } from './auth/google'
 import { askProvider, buildProviderOptions, type SignIn } from './auth/provider'
 import { refuseTokenClient } from './auth/token'
-import { ToolCatalog } from './catalog'
+import { ToolCatalog, type RoutedTool } from './catalog'
 import { createMcpApi, type McpApi } from './handler'
 import { REQUEST_LOG } from './log'
-import type { McpContext, McpOptions, McpUser, UserDirectory } from './options'
+import type { McpContext, McpOptions, McpUser, SignInConfig, UserDirectory } from './options'
 import { Priming } from './prime'
 import { buildMcpServer } from './server'
+import { parseToolOutput, type ToolOutput } from './tool'
 import { traceRequest } from './trace'
 import { buildUserContext } from './user-context'
 
@@ -21,6 +22,13 @@ interface McpWorkerParts {
     readonly pipeline: Pipeline
     readonly priming: Priming | undefined
 }
+
+interface ToolRun {
+    readonly input: Record<string, unknown>
+    readonly base: McpContext
+}
+
+const CLIENT_DOCUMENTS_FLAG = 'global_fetch_strictly_public'
 
 export function serveMcp<U extends McpUser>(options: McpOptions<U>): HttpServer {
     const catalog = new ToolCatalog(options.toolSchemas)
@@ -39,8 +47,10 @@ class McpWorker<U extends McpUser> {
     readonly #signIn: SignIn
     readonly #api: McpApi
     readonly #providers = new Map<string, OAuthProvider<Bindings>>()
+    #config: SignInConfig | undefined
 
     constructor(options: McpOptions<U>, catalog: ToolCatalog, { container, pipeline, priming }: McpWorkerParts) {
+        checkCompatibilityFlags()
         this.#options = options
         this.#container = container
         this.#priming = priming
@@ -48,7 +58,7 @@ class McpWorker<U extends McpUser> {
         this.#users = users
         this.#signIn = {
             app: options,
-            config: options.signIn(container),
+            readConfig: () => this.#readConfig(),
             findUser: async account => users.findUser(account),
         }
         this.#api = createMcpApi({
@@ -58,8 +68,7 @@ class McpWorker<U extends McpUser> {
                     context,
                     trace,
                     log: REQUEST_LOG,
-                    runTool: ({ route, contract, tool }, input, base) =>
-                        pipeline.run({ context: base, path: [route, contract.name], input }, () => tool.run(input, base)),
+                    runTool: (tool, input, base) => runTool(pipeline, tool, { input, base }),
                 }),
             takePrimeResult: () => priming?.takeResult(),
         })
@@ -68,12 +77,22 @@ class McpWorker<U extends McpUser> {
     async fetch(request: Request, env: Bindings, context: WorkerContext): Promise<Response> {
         traceRequest(request)
         await this.#priming?.reportFailure()
-        const refusal = await refuseTokenClient(request, this.#signIn.config.allowedClientIds)
+        const refusal = await refuseTokenClient(request, this.#signIn.readConfig)
         if (refusal) return refusal
 
         const { origin } = new URL(request.url)
         const provider = this.#openProvider(origin)
-        return askProvider(provider, request, env, context)
+        return askProvider(provider, { request, env, context })
+    }
+
+    #readConfig(): SignInConfig {
+        if (this.#config) return this.#config
+
+        const config = this.#options.signIn(this.#container)
+        if (!Array.isArray(config.allowedClientIds)) throw new TypeError('allowedClientIds must be an array')
+
+        this.#config = config
+        return config
     }
 
     #openProvider(origin: string): OAuthProvider<Bindings> {
@@ -94,5 +113,25 @@ class McpWorker<U extends McpUser> {
     async #findGrantUser(props: unknown): Promise<U | undefined> {
         const account = googleAccountSchema.safeParse(props)
         return account.success ? this.#users.findUser(account.data) : this.#users.findUserByOldGrant?.(props)
+    }
+}
+
+async function runTool(
+    pipeline: Pipeline,
+    { route, contract, tool }: RoutedTool,
+    { input, base }: ToolRun,
+): Promise<ToolOutput<Record<string, unknown>>> {
+    const path = [route, contract.name]
+    const returned = await pipeline.run({ context: base, path, input }, context => tool.run(input, { ...base, ...context }))
+    try {
+        return parseToolOutput(contract, returned)
+    } catch (error) {
+        throw await pipeline.filterError(error, base, path)
+    }
+}
+
+function checkCompatibilityFlags(): void {
+    if (Cloudflare.compatibilityFlags[CLIENT_DOCUMENTS_FLAG] !== true) {
+        throw new Error(`serveMcp needs the ${CLIENT_DOCUMENTS_FLAG} compatibility flag, or no client can sign in`)
     }
 }

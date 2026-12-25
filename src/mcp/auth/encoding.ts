@@ -1,6 +1,6 @@
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]*$/
 
-export function base64url(bytes: Uint8Array): string {
+export function encodeBase64url(bytes: Uint8Array): string {
     return toBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
@@ -10,6 +10,7 @@ export function toBase64(bytes: Uint8Array): string {
 
 export function fromBase64url(text: string): Uint8Array | undefined {
     if (!BASE64URL_REGEX.test(text)) return undefined
+
     return fromBase64(text.replaceAll('-', '+').replaceAll('_', '/'))
 }
 
@@ -30,5 +31,5 @@ export function parseJsonBytes(bytes: ArrayBuffer | Uint8Array): unknown {
 }
 
 export function createToken(byteLength: number): string {
-    return base64url(crypto.getRandomValues(new Uint8Array(byteLength)))
+    return encodeBase64url(crypto.getRandomValues(new Uint8Array(byteLength)))
 }

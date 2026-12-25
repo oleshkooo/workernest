@@ -114,8 +114,8 @@ pnpm install
 pnpm check
 ```
 
-To release, change `version` in `package.json`, then push a tag such as `v0.1.1`.
-GitHub Actions publishes it to npm.
+To release, change `version` in `package.json` on `main`.
+GitHub Actions publishes every version that npm does not have yet.
 
 ## License
 

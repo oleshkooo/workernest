@@ -2,11 +2,14 @@ name: Publish
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: publish
 
 jobs:
   publish:
@@ -16,11 +19,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - id: version
+        run: |
+          version="$(jq -r .version package.json)"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/workernest/$version")"
+          case "$status" in
+            200) echo "workernest $version is already on npm" ;;
+            404) echo "is-new=true" >>"$GITHUB_OUTPUT" ;;
+            *) echo "npm answered $status" && exit 1 ;;
+          esac
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        if: steps.version.outputs.is-new == 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: steps.version.outputs.is-new == 'true'
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
+        if: steps.version.outputs.is-new == 'true'
       - run: npm publish
+        if: steps.version.outputs.is-new == 'true'

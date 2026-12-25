@@ -1,0 +1,95 @@
+{
+    "name": "workernest",
+    "version": "0.1.0",
+    "description": "Nest-like modules, typed dependency injection, guards, cron jobs and queues for Cloudflare Workers",
+    "keywords": [
+        "cloudflare-workers",
+        "dependency-injection",
+        "framework",
+        "nestjs",
+        "orpc"
+    ],
+    "homepage": "https://github.com/oleshkooo/workernest#readme",
+    "bugs": "https://github.com/oleshkooo/workernest/issues",
+    "license": "MIT",
+    "author": "oleshkooo",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/oleshkooo/workernest.git"
+    },
+    "files": [
+        "dist"
+    ],
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.mts",
+            "default": "./dist/index.mjs"
+        },
+        "./testing": {
+            "types": "./dist/di/testing.d.mts",
+            "default": "./dist/di/testing.mjs"
+        },
+        "./orpc": {
+            "types": "./dist/orpc/index.d.mts",
+            "default": "./dist/orpc/index.mjs"
+        },
+        "./orpc/testing": {
+            "types": "./dist/orpc/testing.d.mts",
+            "default": "./dist/orpc/testing.mjs"
+        },
+        "./cloudflare-access": {
+            "types": "./dist/cloudflare-access.d.mts",
+            "default": "./dist/cloudflare-access.mjs"
+        }
+    },
+    "scripts": {
+        "build": "vp pack",
+        "typecheck": "tsc --noEmit",
+        "test": "vp test run",
+        "lint": "vp lint --deny-warnings",
+        "format": "vp fmt",
+        "check": "vp fmt --check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+        "prepublishOnly": "pnpm run check"
+    },
+    "devDependencies": {
+        "@orpc/contract": "1.17.4",
+        "@orpc/openapi": "1.17.4",
+        "@orpc/server": "1.17.4",
+        "@types/node": "26.6.12",
+        "hono": "5.0.5",
+        "jose": "6.3.1",
+        "typescript": "7.1.2",
+        "vite-plus": "1.11.1",
+        "zod": "4.6.7"
+    },
+    "peerDependencies": {
+        "@orpc/openapi": "^1.17.4",
+        "@orpc/server": "^1.17.4",
+        "hono": "^5.0.5",
+        "jose": "^6.3.1",
+        "zod": "^4.6.7"
+    },
+    "peerDependenciesMeta": {
+        "@orpc/openapi": {
+            "optional": true
+        },
+        "@orpc/server": {
+            "optional": true
+        },
+        "hono": {
+            "optional": true
+        },
+        "jose": {
+            "optional": true
+        },
+        "zod": {
+            "optional": true
+        }
+    },
+    "engines": {
+        "node": ">=24"
+    },
+    "packageManager": "pnpm@12.15.0"
+}

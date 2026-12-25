@@ -1,6 +1,6 @@
 {
     "name": "workernest",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Nest-like modules, typed dependency injection, guards, cron jobs and queues for Cloudflare Workers",
     "keywords": [
         "cloudflare-workers",

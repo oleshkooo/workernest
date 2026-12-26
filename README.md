@@ -30,7 +30,7 @@ import { oc } from '@orpc/contract'
 import { implement } from '@orpc/server'
 import { ConfigService, createApp, defineModule, NotFoundError, type ServerContext } from 'workernest'
 import { serveProcedures } from 'workernest/orpc'
-import { z } from 'zod'
+import * as z from 'zod'
 
 const contract = {
     notes: {
@@ -101,7 +101,7 @@ export default createApp(AppModule, { http: serveProcedures() })
 ```ts
 import { ConfigService, createApp, defineModule, Token } from 'workernest'
 import { defineTool, normalizeEmail, serveMcp, ToolError, ToolKind, type GoogleAccount, type UserDirectory } from 'workernest/mcp'
-import { z } from 'zod'
+import * as z from 'zod'
 
 interface User {
     readonly id: string
@@ -119,12 +119,13 @@ const findNote = defineTool({
     output: z.object({ text: z.string() }),
 })
 
-class AppConfig extends ConfigService(
+class AppConfig extends ConfigService(z.object({ ALLOWED_EMAILS: z.array(z.string()) })) {}
+
+class SignInSecrets extends ConfigService(
     z.object({
         GOOGLE_CLIENT_ID: z.string(),
         GOOGLE_CLIENT_SECRET: z.string(),
         STATE_SECRET: z.string(),
-        ALLOWED_EMAILS: z.array(z.string()),
     }),
 ) {}
 
@@ -164,7 +165,7 @@ class NoteController {
 }
 
 const AppModule = defineModule('app', {
-    providers: [AppConfig, Users, NoteService],
+    providers: [AppConfig, SignInSecrets, Users, NoteService],
     controllers: { notes: NoteController },
 })
 
@@ -175,13 +176,13 @@ export default createApp(AppModule, {
         version: '1.0.0',
         users: Users,
         currentUser: CURRENT_USER,
+        allowedClientIds: () => ['https://claude.ai/oauth/mcp-oauth-client-metadata'],
         signIn: container => {
-            const { values } = container.get(AppConfig)
+            const { values } = container.get(SignInSecrets)
             return {
                 googleClientId: values.GOOGLE_CLIENT_ID,
                 googleClientSecret: values.GOOGLE_CLIENT_SECRET,
                 stateSecret: values.STATE_SECRET,
-                allowedClientIds: ['https://claude.ai/oauth/mcp-oauth-client-metadata'],
             }
         },
     }),
@@ -193,7 +194,8 @@ export default createApp(AppModule, {
 - The Worker needs a KV namespace bound as `OAUTH_KV`, where the OAuth provider keeps grants for 90 days.
 - `STATE_SECRET` is at least 32 random bytes in base64, such as from `openssl rand -base64 32`.
 - `allowedClientIds` lists the MCP clients that may connect, by the URL of their client metadata document.
-- `signIn` runs at the first sign-in or token request, so its settings can be missing without breaking `/mcp` for users who hold a token, when they sit in a config class of their own.
+- `signIn` runs at the first sign-in request of each isolate, never for `/mcp` or a token request.
+  Keep its secrets in a config class of their own, so a missing one stops new sign-ins but not `/mcp` or the refresh of a token.
 - `users.findUser` runs at sign-in and on every request, so a user you remove loses access at once.
   It gets the email in lower case, so compare it with addresses that went through `normalizeEmail`.
   A user id must not be empty or contain `:`.
@@ -206,6 +208,8 @@ export default createApp(AppModule, {
 - Guards, interceptors and filters of `createApp` run around every tool call, with the path `[<controller route>, <tool name>]`.
 - `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
   When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.
+- Import zod as `import * as z from 'zod'`.
+  Wrangler cannot drop the unused parts of `import { z } from 'zod'`, so that form adds about 350 KiB of zod locales to the Worker and slows the first request.
 - `prime: { module: AppModule, env, user }` runs a sign-in check, `tools/list` and one read tool without arguments while the isolate starts, on the stand-in bindings you pass.
   It moves work out of the first request; a failure goes to the log as `prime_failed` and breaks nothing.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { z } from 'zod'
+import * as z from 'zod'
 
 import { ConfigError, ConfigService } from './config'
 

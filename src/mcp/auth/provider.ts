@@ -14,6 +14,7 @@ import { openStateKey, readClock, StateSecretError } from './seal'
 
 export interface SignIn extends Pick<AuthContext, 'app' | 'findUser'> {
     readonly readConfig: () => SignInConfig
+    readonly readAllowedClientIds: () => readonly string[]
 }
 
 export interface WorkerCall {
@@ -36,7 +37,8 @@ interface AuthRoute {
 }
 
 export const CLOSED_SIGN_IN: Omit<SignIn, 'app'> = {
-    readConfig: () => ({ googleClientId: '', googleClientSecret: '', stateSecret: '', allowedClientIds: [] }),
+    readConfig: () => ({ googleClientId: '', googleClientSecret: '', stateSecret: '' }),
+    readAllowedClientIds: () => [],
     findUser: () => Promise.resolve(undefined),
 }
 export const DETACHED_CONTEXT: WorkerContext = {
@@ -89,15 +91,19 @@ export function askProvider(provider: OAuthProvider<Bindings>, { request, env, c
     return provider.fetch(request, { ...env }, context as ExecutionContext)
 }
 
-async function handleAuthRequest(request: Request, { readConfig, ...parts }: AuthRequestParts): Promise<Response> {
+async function handleAuthRequest(
+    request: Request,
+    { readConfig, readAllowedClientIds, ...parts }: AuthRequestParts,
+): Promise<Response> {
     const route = AUTH_ROUTES.get(`${request.method} ${new URL(request.url).pathname}`)
     if (!route) return buildMessageResponse(NOT_FOUND_PAGE, 404)
 
     try {
         const config = readConfig()
+        const allowedClientIds = readAllowedClientIds()
         const key = await openStateKey(config.stateSecret)
         const sealing = { key, origin: parts.origin, now: readClock() }
-        return await route.handle(request, { ...parts, config, sealing })
+        return await route.handle(request, { ...parts, config, allowedClientIds, sealing })
     } catch (error) {
         const line =
             error instanceof StateSecretError

@@ -10,6 +10,7 @@ export type FindUser = (account: GoogleAccount) => Promise<McpUser | undefined>
 export interface AuthContext {
     readonly app: McpApp
     readonly config: SignInConfig
+    readonly allowedClientIds: readonly string[]
     readonly findUser: FindUser
     readonly oauth: OAuthHelpers
     readonly origin: string

@@ -1,6 +1,6 @@
 import { oc } from '@orpc/contract'
 import { implement } from '@orpc/server'
-import { z } from 'zod'
+import * as z from 'zod'
 
 import { BACKGROUND, type BackgroundTasks, type ServerContext } from '../context'
 import { defineModule } from '../di'

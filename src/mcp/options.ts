@@ -24,7 +24,6 @@ export interface SignInConfig {
     readonly googleClientId: string
     readonly googleClientSecret: string
     readonly stateSecret: string
-    readonly allowedClientIds: readonly string[]
 }
 
 export interface PrimeOptions<U extends McpUser = McpUser> {
@@ -43,6 +42,7 @@ export interface McpOptions<U extends McpUser = McpUser> extends McpApp {
     readonly instructions?: string | ((container: Container) => string)
     readonly skill?: SkillDefinition
     readonly toolSchemas?: ToolJsonSchemas
+    readonly allowedClientIds: (container: Container) => readonly string[]
     readonly signIn: (container: Container) => SignInConfig
     readonly users: UserDirectoryClass<U>
     readonly currentUser?: Token<U>

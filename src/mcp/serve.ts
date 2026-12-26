@@ -59,6 +59,7 @@ class McpWorker<U extends McpUser> {
         this.#signIn = {
             app: options,
             readConfig: () => this.#readConfig(),
+            readAllowedClientIds: () => this.#readAllowedClientIds(),
             findUser: async account => users.findUser(account),
         }
         this.#api = createMcpApi({
@@ -77,7 +78,7 @@ class McpWorker<U extends McpUser> {
     async fetch(request: Request, env: Bindings, context: WorkerContext): Promise<Response> {
         traceRequest(request)
         await this.#priming?.reportFailure()
-        const refusal = await refuseTokenClient(request, this.#signIn.readConfig)
+        const refusal = await refuseTokenClient(request, this.#signIn.readAllowedClientIds)
         if (refusal) return refusal
 
         const { origin } = new URL(request.url)
@@ -86,13 +87,16 @@ class McpWorker<U extends McpUser> {
     }
 
     #readConfig(): SignInConfig {
-        if (this.#config) return this.#config
+        this.#config ??= this.#options.signIn(this.#container)
+        return this.#config
+    }
 
-        const config = this.#options.signIn(this.#container)
-        if (!Array.isArray(config.allowedClientIds)) throw new TypeError('allowedClientIds must be an array')
+    #readAllowedClientIds(): readonly string[] {
+        const allowedClientIds = this.#options.allowedClientIds(this.#container)
+        const isList: boolean = Array.isArray(allowedClientIds)
+        if (!isList) throw new TypeError('allowedClientIds must return an array')
 
-        this.#config = config
-        return config
+        return allowedClientIds
     }
 
     #openProvider(origin: string): OAuthProvider<Bindings> {

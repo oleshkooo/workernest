@@ -88,6 +88,7 @@ export default defineConfig({
             ],
             'eslint/eqeqeq': 'error',
             'eslint/no-var': 'error',
+            'unicorn/import-style': ['error', { styles: { zod: { namespace: true, named: false, default: false } } }],
             'eslint/prefer-const': 'error',
             'typescript/consistent-type-imports': 'error',
             'typescript/no-explicit-any': 'error',

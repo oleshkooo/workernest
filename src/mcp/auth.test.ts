@@ -19,6 +19,7 @@ import {
     mintToken,
     mockClient,
     mockGoogle,
+    obtainTokens,
     openConsent,
     ORIGIN,
     OTHER_ORIGIN,
@@ -266,9 +267,8 @@ describe('sign-in', () => {
     })
 
     it('fails closed when the allowed clients are not a list', async () => {
-        const signInConfig = { googleClientId: 'x', googleClientSecret: 'x', stateSecret: 'x' }
         const allowedClientIds = JSON.parse('"https://client.example.com/metadata-of-another-client"')
-        const send = buildSender({}, { signIn: () => ({ ...signInConfig, allowedClientIds }) })
+        const send = buildSender({}, { allowedClientIds: () => allowedClientIds })
 
         await expectPage(await send(buildAuthorizeUrl()), 500, 'Something went wrong')
     })
@@ -306,9 +306,17 @@ describe('token endpoint', () => {
 
     it('refreshes a grant of an allowed client', async () => {
         mockGoogle()
-        const signedIn = readLocation(await signIn())
-        const tokens = await redeemCode(signedIn.searchParams.get('code') ?? '')
+        const tokens = await obtainTokens()
         const response = await postToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token })
+
+        expect(response.status).toBe(200)
+    })
+
+    it('refreshes a grant while a sign-in secret is missing', async () => {
+        mockGoogle()
+        const tokens = await obtainTokens()
+        const send = buildSender({ GOOGLE_CLIENT_SECRET: undefined })
+        const response = await postToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }, {}, send)
 
         expect(response.status).toBe(200)
     })

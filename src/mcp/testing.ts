@@ -1,5 +1,5 @@
 import { getOAuthApi, OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import { z } from 'zod'
+import * as z from 'zod'
 
 import type { Bindings } from '../context'
 import { TOKEN_PATH } from './auth/context'

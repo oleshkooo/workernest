@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { vi } from 'vite-plus/test'
-import { z } from 'zod'
+import * as z from 'zod'
 
 import { createApp } from '../../index'
 import type { McpOptions } from '../options'
@@ -194,9 +194,19 @@ export async function redeemCode(code: string): Promise<z.infer<typeof tokensSch
     return tokensSchema.parse(await response.json())
 }
 
-export function postToken(fields: Readonly<Record<string, string>>, headers: Readonly<Record<string, string>> = {}) {
+export async function obtainTokens() {
+    const response = await signIn()
+    const code = readLocation(response).searchParams.get('code') ?? ''
+    return redeemCode(code)
+}
+
+export function postToken(
+    fields: Readonly<Record<string, string>>,
+    headers: Readonly<Record<string, string>> = {},
+    send: Send = sendToWorker,
+) {
     const body = new URLSearchParams({ client_id: CLIENT_ID, code_verifier: CLIENT_VERIFIER, resource: MCP_URL, ...fields })
-    return sendToWorker(`${ORIGIN}/oauth/token`, { method: 'POST', headers, body })
+    return send(`${ORIGIN}/oauth/token`, { method: 'POST', headers, body })
 }
 
 export function mintToken(props: unknown = MEMBER, userId = MEMBER_ID): Promise<string> {

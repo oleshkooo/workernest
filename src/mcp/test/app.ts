@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 
 import {
     ConfigService,
@@ -51,13 +51,13 @@ export const deleteThing = defineTool({
     output: z.object({ deleted: z.boolean() }),
 })
 
-export class AppConfig extends ConfigService(
+export class AppConfig extends ConfigService(z.object({ ALLOWED_CLIENT_IDS: z.array(z.string()), TIME_ZONE: z.string() })) {}
+
+export class SignInSecrets extends ConfigService(
     z.object({
-        ALLOWED_CLIENT_IDS: z.array(z.string()),
         GOOGLE_CLIENT_ID: z.string(),
         GOOGLE_CLIENT_SECRET: z.string(),
         STATE_SECRET: z.string(),
-        TIME_ZONE: z.string(),
     }),
 ) {}
 
@@ -127,7 +127,7 @@ export class ReservedNameGuard implements CanActivate {
 }
 
 export const ThingModule = defineModule('thing', {
-    providers: [AppConfig, Users, ThingStore, ThingService, ReservedNameGuard],
+    providers: [AppConfig, SignInSecrets, Users, ThingStore, ThingService, ReservedNameGuard],
     controllers: { things: ThingController },
 })
 
@@ -139,13 +139,13 @@ export const mcpOptions: McpOptions<TestUser> = {
     skill: { name: 'team-things', description: 'Use when testing: covers "things".', guide: '# Things\n' },
     users: Users,
     currentUser: CURRENT_USER,
+    allowedClientIds: container => container.get(AppConfig).values.ALLOWED_CLIENT_IDS,
     signIn: container => {
-        const { values } = container.get(AppConfig)
+        const { values } = container.get(SignInSecrets)
         return {
             googleClientId: values.GOOGLE_CLIENT_ID,
             googleClientSecret: values.GOOGLE_CLIENT_SECRET,
             stateSecret: values.STATE_SECRET,
-            allowedClientIds: values.ALLOWED_CLIENT_IDS,
         }
     },
 }

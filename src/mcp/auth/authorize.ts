@@ -19,7 +19,7 @@ const UNVERIFIED_CLIENT_PAGE: PageMessage = {
 
 export async function showConsent(request: Request, auth: AuthContext): Promise<Response> {
     const [clientId, ...extraClientIds] = new URL(request.url).searchParams.getAll('client_id')
-    const { allowedClientIds } = auth.config
+    const { allowedClientIds } = auth
     if (clientId === undefined || extraClientIds.length > 0 || !allowedClientIds.includes(clientId)) return refuseClient(auth)
 
     try {

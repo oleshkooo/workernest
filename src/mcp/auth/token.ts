@@ -1,5 +1,4 @@
 import { REQUEST_LOG } from '../log'
-import type { SignInConfig } from '../options'
 import { TOKEN_PATH } from './context'
 
 enum TokenClientRefusal {
@@ -14,10 +13,13 @@ const BLANK_REGEX = /[ \t]/
 const MALFORMED_CLIENT_ID = ''
 const PREFLIGHT_CACHE_SECONDS = 24 * 60 * 60
 
-export async function refuseTokenClient(request: Request, readConfig: () => SignInConfig): Promise<Response | undefined> {
+export async function refuseTokenClient(
+    request: Request,
+    readAllowedClientIds: () => readonly string[],
+): Promise<Response | undefined> {
     if (request.method !== 'POST' || new URL(request.url).pathname !== TOKEN_PATH) return undefined
 
-    const { allowedClientIds } = readConfig()
+    const allowedClientIds = readAllowedClientIds()
     const basicClientId = readBasicClientId(request.headers.get('Authorization'))
     const reason = await findClientRefusal(request, allowedClientIds, basicClientId)
     if (reason === undefined) return undefined

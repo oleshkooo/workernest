@@ -1,7 +1,7 @@
 import { ProtocolError, ProtocolErrorCode, type CacheHint, type McpServer } from '@modelcontextprotocol/server'
 import * as z from 'zod'
 
-import { computeSha256Hex } from './hash'
+import { computeSha256 } from './hash'
 
 export interface SkillDefinition {
     readonly name: string
@@ -54,11 +54,11 @@ function buildSkillFile({ name, description, guide }: SkillDefinition): SkillFil
 }
 
 async function buildSkillEntry({ name, description }: SkillDefinition, { uri, text }: SkillFile): Promise<SkillEntry> {
-    const digest = await computeSha256Hex(text)
+    const digest = await computeSha256(text)
     const size = new TextEncoder().encode(text).byteLength
     return {
         uri,
         frontmatter: { name, description },
-        resources: [{ uri, digest: `sha256:${digest}`, size }],
+        resources: [{ uri, digest: `sha256:${digest.toHex()}`, size }],
     }
 }

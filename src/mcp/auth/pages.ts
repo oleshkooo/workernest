@@ -3,7 +3,6 @@ import type { ConsentDescription } from '@cloudflare/workers-oauth-provider'
 import { computeSha256 } from '../hash'
 import type { McpApp } from '../options'
 import { AUTHORIZE_PATH } from './context'
-import { toBase64 } from './encoding'
 
 export interface PageMessage {
     readonly title: string
@@ -170,5 +169,5 @@ function hashPageStyle(): Promise<string> {
 
 async function buildStyleSource(): Promise<string> {
     const digest = await computeSha256(PAGE_STYLE)
-    return `sha256-${toBase64(digest)}`
+    return `sha256-${digest.toBase64()}`
 }

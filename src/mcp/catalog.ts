@@ -1,3 +1,4 @@
+import { collectHandlers } from '../controllers'
 import type { Container } from '../di'
 import { buildToolSchema, Tool, type ToolContract, type ToolJsonSchema, type ToolJsonSchemas } from './tool'
 
@@ -16,11 +17,8 @@ export class ToolCatalog {
     }
 
     collectTools(container: Container): readonly RoutedTool[] {
-        const controllers = container.controllers()
-        if (typeof controllers !== 'object' || controllers === null) return []
-
-        return Object.entries(controllers).flatMap(([route, controller]) =>
-            findTools(controller).map(tool => {
+        return collectHandlers(container, value => isTool(value)).flatMap(({ route, handlers }) =>
+            handlers.map(([, tool]) => {
                 const { contract } = tool
                 return { route, contract, tool, schema: this.#findSchema(contract) }
             }),
@@ -35,12 +33,6 @@ export class ToolCatalog {
         this.#schemas.set(contract.name, schema)
         return schema
     }
-}
-
-function findTools(controller: unknown): Tool[] {
-    if (typeof controller !== 'object' || controller === null) return []
-
-    return Object.values(controller).filter(value => isTool(value))
 }
 
 function isTool(value: unknown): value is Tool {

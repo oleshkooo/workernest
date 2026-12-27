@@ -1,6 +1,6 @@
 import * as z from 'zod'
 
-import { encodeBase64url, fromBase64, fromBase64url, parseJsonBytes } from './encoding'
+import { decodeBase64, encodeBase64url, parseJsonBytes } from './encoding'
 
 export enum SealPurpose {
     ConsentForm = 'consent-form',
@@ -36,7 +36,7 @@ export function readClock(): number {
 }
 
 export async function openStateKey(secret: string): Promise<CryptoKey> {
-    const bytes = fromBase64(secret)
+    const bytes = decodeBase64(secret, 'base64')
     if (bytes === undefined || bytes.length < MIN_SECRET_BYTES) throw new StateSecretError()
 
     if (cachedKey?.secret !== secret) cachedKey = { secret, key: deriveKey(bytes) }
@@ -61,7 +61,7 @@ export async function unseal<T>(
     { purpose, schema }: SealedContent<T>,
     value: string | undefined,
 ): Promise<T | undefined> {
-    const bytes = value !== undefined && value.length <= MAX_SEALED_LENGTH ? fromBase64url(value) : undefined
+    const bytes = value !== undefined && value.length <= MAX_SEALED_LENGTH ? decodeBase64(value, 'base64url') : undefined
     if (bytes === undefined || bytes.length <= IV_BYTES) return undefined
 
     const iv = bytes.slice(0, IV_BYTES)

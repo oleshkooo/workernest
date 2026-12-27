@@ -1,6 +1,6 @@
 import * as z from 'zod'
 
-import { fromBase64url, parseJsonBytes } from './encoding'
+import { decodeBase64, parseJsonBytes } from './encoding'
 
 enum GoogleErrorReason {
     InvalidClient = 'invalid_client',
@@ -128,7 +128,7 @@ function parseIdToken(idToken: string): unknown {
     const [, payload, signature, ...rest] = idToken.split('.')
     if (payload === undefined || signature === undefined || rest.length > 0) return undefined
 
-    const bytes = fromBase64url(payload)
+    const bytes = decodeBase64(payload, 'base64url')
     return bytes === undefined ? undefined : parseJsonBytes(bytes)
 }
 

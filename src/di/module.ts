@@ -54,7 +54,7 @@ export const defineModule = <
         name,
         options.global ?? false,
         options.imports ?? [],
-        providers.map(toProvider),
+        providers.map(input => toProvider(input)),
         Object.entries(controllers).map(([route, injectable]) => [route, classProvider(injectable, injectable)] as const),
         options.exports ?? [],
     )

@@ -19,7 +19,7 @@ export const collectModules = (root: Module): readonly Module[] => {
     const visit = (module: Module): void => {
         if (seen.has(module)) return
         seen.add(module)
-        module.imports.forEach(visit)
+        module.imports.forEach(imported => visit(imported))
     }
     visit(root)
     return [...seen]

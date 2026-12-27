@@ -54,13 +54,12 @@ class McpWorker<U extends McpUser> {
         this.#options = options
         this.#container = container
         this.#priming = priming
-        const users: UserDirectory<U> = container.get(options.users)
-        this.#users = users
+        this.#users = container.get(options.users)
         this.#signIn = {
             app: options,
             readConfig: () => this.#readConfig(),
             readAllowedClientIds: () => this.#readAllowedClientIds(),
-            findUser: async account => users.findUser(account),
+            findUser: async account => this.#users.findUser(account),
         }
         this.#api = createMcpApi({
             openContext: (request, props) => this.#openContext(request, props),

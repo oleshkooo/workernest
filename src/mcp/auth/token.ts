@@ -1,4 +1,4 @@
-import { REQUEST_LOG } from '../log'
+import { describeError, REQUEST_LOG } from '../log'
 import { TOKEN_PATH } from './context'
 
 enum TokenClientRefusal {
@@ -6,6 +6,17 @@ enum TokenClientRefusal {
     IdMissing = 'client_id_missing',
     IdMismatch = 'client_id_mismatch',
     NotAllowed = 'client_not_allowed',
+}
+
+enum TokenErrorCode {
+    InvalidClient = 'invalid_client',
+    ServerError = 'server_error',
+}
+
+interface TokenError {
+    readonly status: number
+    readonly code: TokenErrorCode
+    readonly challenge?: string | undefined
 }
 
 const BASIC_CHALLENGE = 'Basic realm="OAuth"'
@@ -19,19 +30,30 @@ export async function refuseTokenClient(
 ): Promise<Response | undefined> {
     if (request.method !== 'POST' || new URL(request.url).pathname !== TOKEN_PATH) return undefined
 
-    const allowedClientIds = readAllowedClientIds()
+    let allowedClientIds: readonly string[]
+    try {
+        allowedClientIds = readAllowedClientIds()
+    } catch (error) {
+        REQUEST_LOG.error({ event: 'auth_error', ...describeError(error) })
+        return buildTokenError(request, { status: 500, code: TokenErrorCode.ServerError })
+    }
+
+    return checkTokenClient(request, allowedClientIds)
+}
+
+async function checkTokenClient(request: Request, allowedClientIds: readonly string[]): Promise<Response | undefined> {
     const basicClientId = readBasicClientId(request.headers.get('Authorization'))
     const reason = await findClientRefusal(request, allowedClientIds, basicClientId)
     if (reason === undefined) return undefined
 
-    REQUEST_LOG.warn({
-        event: 'oauth_error',
+    const refusal: TokenError = {
         status: 401,
-        code: 'invalid_client',
-        category: 'client-allowlist',
-        reason,
-    })
-    return buildRefusal(request, basicClientId === undefined ? undefined : BASIC_CHALLENGE)
+        code: TokenErrorCode.InvalidClient,
+        challenge: basicClientId === undefined ? undefined : BASIC_CHALLENGE,
+    }
+    const { status, code } = refusal
+    REQUEST_LOG.warn({ event: 'oauth_error', status, code, category: 'client-allowlist', reason })
+    return buildTokenError(request, refusal)
 }
 
 async function findClientRefusal(
@@ -85,7 +107,7 @@ function decodeBasicClientId(encoded: string): string {
     }
 }
 
-function buildRefusal(request: Request, challenge: string | undefined): Response {
+function buildTokenError(request: Request, { status, code, challenge }: TokenError): Response {
     const headers = new Headers({ 'Cache-Control': 'no-store', Pragma: 'no-cache' })
     if (challenge !== undefined) headers.set('WWW-Authenticate', challenge)
     const origin = request.headers.get('Origin')
@@ -97,5 +119,5 @@ function buildRefusal(request: Request, challenge: string | undefined): Response
         headers.set('Vary', 'Origin')
         headers.set('Access-Control-Expose-Headers', 'WWW-Authenticate, Retry-After')
     }
-    return Response.json({ error: 'invalid_client' }, { status: 401, headers })
+    return Response.json({ error: code }, { status, headers })
 }

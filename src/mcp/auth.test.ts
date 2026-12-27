@@ -58,6 +58,11 @@ function buildBasicHeader(clientId: string): Record<string, string> {
     return { Authorization: `Basic ${btoa(`${encodeURIComponent(clientId)}:secret`)}` }
 }
 
+function buildSenderWithBrokenAllowlist() {
+    const allowedClientIds = JSON.parse('"https://client.example.com/metadata-of-another-client"')
+    return buildSender({}, { allowedClientIds: () => allowedClientIds })
+}
+
 async function expectPage(response: Response, status: number, text: string): Promise<void> {
     expect(response.status).toBe(status)
     expect(response.headers.get('Location')).toBeNull()
@@ -267,8 +272,7 @@ describe('sign-in', () => {
     })
 
     it('fails closed when the allowed clients are not a list', async () => {
-        const allowedClientIds = JSON.parse('"https://client.example.com/metadata-of-another-client"')
-        const send = buildSender({}, { allowedClientIds: () => allowedClientIds })
+        const send = buildSenderWithBrokenAllowlist()
 
         await expectPage(await send(buildAuthorizeUrl()), 500, 'Something went wrong')
     })
@@ -285,6 +289,16 @@ describe('sign-in', () => {
 })
 
 describe('token endpoint', () => {
+    it('answers server_error when the allowed clients are not a list', async () => {
+        const send = buildSenderWithBrokenAllowlist()
+        const response = await postToken({ grant_type: 'authorization_code', code: 'any' }, {}, send)
+        const body = await response.json()
+
+        expect(response.status).toBe(500)
+        expect(body).toEqual({ error: 'server_error' })
+        expect(output.error).toHaveBeenCalledWith(expect.objectContaining({ event: 'auth_error', errorClass: 'TypeError' }))
+    })
+
     it.each([
         ['a client outside the allowlist', { client_id: 'https://evil.example/metadata' }, {}, 'client_not_allowed'],
         ['no client', { client_id: '' }, {}, 'client_id_missing'],

@@ -209,7 +209,7 @@ export default createApp(AppModule, {
 - `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
   When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.
 - Import zod as `import * as z from 'zod'`.
-  Wrangler cannot drop the unused parts of `import { z } from 'zod'`, so that form adds about 350 KiB of zod locales to the Worker and slows the first request.
+  Wrangler cannot drop the unused parts of `import { z } from 'zod'`, so that form adds about 350 KiB of zod locales to the Worker and makes each isolate slower to start.
 - `prime: { module: AppModule, env, user }` runs a sign-in check, `tools/list` and one read tool without arguments while the isolate starts, on the stand-in bindings you pass.
   It moves work out of the first request; a failure goes to the log as `prime_failed` and breaks nothing.
 

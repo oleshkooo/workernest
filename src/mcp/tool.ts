@@ -2,6 +2,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/server'
 import * as z from 'zod'
 
 import type { McpContext } from './options'
+import type { ToolView } from './view'
 
 export enum ToolKind {
     Read = 'read',
@@ -19,6 +20,7 @@ export interface ToolContract<I extends z.ZodObject = z.ZodObject, O extends z.Z
     readonly idempotent: boolean
     readonly input: I
     readonly output: O
+    readonly view?: ToolView
 }
 
 export type ToolHandler<I extends z.ZodObject, O extends z.ZodObject> = (

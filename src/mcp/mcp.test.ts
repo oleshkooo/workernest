@@ -41,6 +41,10 @@ async function readRpcResult(response: Response) {
     return JSON.parse(data).result
 }
 
+function answerNoThings() {
+    return { summary: '', data: { things: [] } }
+}
+
 function findToolLines(): unknown[] {
     return output.info.mock.calls.map(([line]) => line).filter(line => line.event === 'tool')
 }
@@ -69,6 +73,7 @@ describe('serveMcp', () => {
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
             inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
         })
+        expect(tools.filter(tool => '_meta' in tool)).toEqual([])
         expect(client.getServerVersion()).toMatchObject({ name: 'things', version: '1.2.3' })
         expect(client.getInstructions()).toBe('Dates are local to UTC.')
         expect(await call(client, 'list_things')).toEqual({ isError: false, text: 'Things: 0.', data: { things: [] } })
@@ -121,6 +126,43 @@ describe('serveMcp', () => {
 
         expect(contents[0].text).toContain('description: "Use when testing: covers')
         expect(skill.resources[0].digest).toBe(`sha256:${createHash('sha256').update(contents[0].text).digest('hex')}`)
+    })
+
+    it('links tools to the view they share and serves its page', async () => {
+        const view = {
+            uri: 'ui://things/list.html',
+            name: 'Things',
+            html: '<!doctype html><p>Things</p>',
+            prefersBorder: true,
+        } as const
+        class ViewController {
+            list = defineTool({ ...listThings, name: 'show_things', view }).handler(answerNoThings)
+            recent = defineTool({ ...listThings, name: 'show_recent_things', view }).handler(answerNoThings)
+        }
+        const module = defineModule('views', { imports: [ThingModule], controllers: { views: ViewController } })
+        const app = createApp(module, { http: serveMcp(mcpOptions) })
+        const token = await mintToken()
+        const ask = async (method: string, params?: Record<string, unknown>) => {
+            const request = new Request(MCP_URL, buildRpcRequest(token, method, params))
+            const response = await app.fetch(request, env, DETACHED_CONTEXT)
+            return readRpcResult(response)
+        }
+        const { tools } = await ask('tools/list')
+        const { contents } = await ask('resources/read', { uri: view.uri })
+        const toolsWithView = tools.filter((tool: object) => '_meta' in tool)
+
+        expect(toolsWithView).toMatchObject([
+            { name: 'show_things', _meta: { ui: { resourceUri: view.uri } } },
+            { name: 'show_recent_things', _meta: { ui: { resourceUri: view.uri } } },
+        ])
+        expect(contents).toEqual([
+            {
+                uri: view.uri,
+                mimeType: 'text/html;profile=mcp-app',
+                text: view.html,
+                _meta: { ui: { prefersBorder: true } },
+            },
+        ])
     })
 
     it('serves signed-in users while the sign-in settings are broken', async () => {

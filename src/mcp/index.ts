@@ -14,3 +14,4 @@ export {
     type ToolJsonSchemas,
     type ToolOutput,
 } from './tool'
+export type { ToolView } from './view'

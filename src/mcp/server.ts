@@ -4,6 +4,7 @@ import type { ToolCatalog } from './catalog'
 import type { McpOptions } from './options'
 import { registerTools, type ToolScope } from './register'
 import { registerSkill } from './skill'
+import { registerViews } from './view'
 
 export function buildMcpServer(
     { name, version, instructions, skill }: Pick<McpOptions, 'name' | 'version' | 'instructions' | 'skill'>,
@@ -15,6 +16,7 @@ export function buildMcpServer(
     const server = new McpServer({ name, version }, text === undefined ? {} : { instructions: text })
     const tools = catalog.collectTools(container)
     registerTools(server, tools, scope)
+    registerViews(server, tools)
     if (skill) registerSkill(server, skill)
     return server
 }

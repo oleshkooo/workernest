@@ -206,6 +206,10 @@ export default createApp(AppModule, {
   Any other error answers with a request id only, and the log has its class and stack frames, never its message.
   The log also has the `reason` of a `ToolError` when it is one word of letters, digits and underscores, so give it a fixed code, never text from a user.
 - Guards, interceptors and filters of `createApp` run around every tool call, with the path `[<controller route>, <tool name>]`.
+- `view: { uri: 'ui://notes/list.html', name, html, prefersBorder }` in `defineTool` shows an HTML page with the result in clients that support MCP Apps, such as Claude.
+  The server lists the tool with `_meta.ui.resourceUri` and serves the page as a resource; other clients get the `summary` as before.
+  The page gets the call through `postMessage`, and the client blocks every other site, so keep its scripts and styles inline.
+  Tools that share a page must share one `view` object, since two pages under one `uri` fail every request.
 - `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
   When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.
 - Import zod as `import * as z from 'zod'`.

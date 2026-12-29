@@ -9,6 +9,7 @@ import { describeError } from './log'
 import type { McpContext } from './options'
 import { buildToolAnnotations, JSON_SCHEMA_TARGET, type JsonSchema, type ToolContract, type ToolOutput } from './tool'
 import type { RequestTrace } from './trace'
+import { buildViewMeta } from './view'
 
 export enum Outcome {
     Ok = 'ok',
@@ -68,6 +69,7 @@ export function registerTools(server: McpServer, tools: readonly RoutedTool[], s
                 inputSchema: buildInputSchema(contract, schema.input, scope),
                 outputSchema: buildOutputSchema(contract, schema.output),
                 annotations: buildToolAnnotations(contract),
+                ...(contract.view && { _meta: buildViewMeta(contract.view) }),
             },
             async input => answerCall({ ...scope, tool, startedAt: Date.now() }, input),
         )

@@ -41,7 +41,7 @@ export interface McpApp {
 
 export interface McpOptions<U extends McpUser = McpUser> extends McpApp {
     readonly version: string
-    readonly icons?: Icon[]
+    readonly icons?: readonly Icon[]
     readonly instructions?: string | ((container: Container) => string)
     readonly skill?: SkillDefinition
     readonly toolSchemas?: ToolJsonSchemas

@@ -135,7 +135,7 @@ export const mcpOptions: McpOptions<TestUser> = {
     name: 'things',
     title: 'Things of a team',
     version: '1.2.3',
-    icons: [{ src: 'data:image/png;base64,AAAA', mimeType: 'image/png', sizes: ['96x96'] }],
+    icons: [{ src: '/icon.png', mimeType: 'image/png', sizes: ['96x96'] }],
     instructions: container => `Dates are local to ${container.get(AppConfig).values.TIME_ZONE}.`,
     skill: { name: 'team-things', description: 'Use when testing: covers "things".', guide: '# Things\n' },
     users: Users,

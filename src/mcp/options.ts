@@ -1,3 +1,5 @@
+import type { Icon } from '@modelcontextprotocol/server'
+
 import type { Bindings, ServerContext } from '../context'
 import type { Container, Injectable, Module, Token } from '../di'
 import type { GoogleAccount } from './auth/google'
@@ -39,6 +41,7 @@ export interface McpApp {
 
 export interface McpOptions<U extends McpUser = McpUser> extends McpApp {
     readonly version: string
+    readonly icons?: readonly Icon[]
     readonly instructions?: string | ((container: Container) => string)
     readonly skill?: SkillDefinition
     readonly toolSchemas?: ToolJsonSchemas

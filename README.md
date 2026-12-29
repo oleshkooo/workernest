@@ -210,6 +210,9 @@ export default createApp(AppModule, {
   The server lists the tool with `_meta.ui.resourceUri` and serves the page as a resource; other clients get the `summary` as before.
   The page gets the call through `postMessage`, and the client blocks every other site, so keep its scripts and styles inline.
   Tools that share a page must share one `view` object, since two pages under one `uri` fail every request.
+- `icons: [{ src: '/icon.png', mimeType: 'image/png', sizes: ['96x96'] }]` tells clients the logo of the server.
+  A path in `src` becomes a URL on the host of the request, and your Worker must serve the image there.
+  Do not put the image itself into `src` as a `data:` URI, since the server info goes out with every result to clients of the 2026-07-28 protocol.
 - `toolSchemas` takes the JSON Schemas of the tools from `buildToolSchemas([findNote])`, written to a file ahead of time, which saves CPU at the first request.
   When you use it, keep the file fresh with a test, since the server does not compare it with the zod schemas.
 - Import zod as `import * as z from 'zod'`.

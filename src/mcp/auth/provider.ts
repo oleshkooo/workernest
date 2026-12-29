@@ -71,6 +71,7 @@ export function buildProviderOptions({ origin, api, signIn }: ProviderInput): OA
         authorizeEndpoint: AUTHORIZE_PATH,
         tokenEndpoint: TOKEN_PATH,
         clientIdMetadataDocumentEnabled: true,
+        clientIdMetadataDocumentFallback: false,
         refreshTokenTTL: GRANT_TTL_SECONDS,
         refreshTokenIdleTTL: GRANT_TTL_SECONDS,
         resourceMetadata: {

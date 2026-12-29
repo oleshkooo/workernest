@@ -220,7 +220,7 @@ export default createApp(AppModule, {
 - `prime: { module: AppModule, env, user }` runs a sign-in check, `tools/list` and one read tool without arguments while the isolate starts, on the stand-in bindings you pass.
   It moves work out of the first request; a failure goes to the log as `prime_failed` and breaks nothing.
 
-`agents` asks for `@modelcontextprotocol/sdk` as a peer, which `workernest/mcp` does not use.
+`agents` 0.28 asks for `@modelcontextprotocol/sdk` as a peer, which `workernest/mcp` does not use.
 
 ## Tests
 

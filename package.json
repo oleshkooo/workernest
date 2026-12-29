@@ -63,7 +63,7 @@
         "prepublishOnly": "pnpm run check"
     },
     "devDependencies": {
-        "@cloudflare/vitest-plugin": "1.4.5",
+        "@cloudflare/vitest-plugin": "1.13.2",
         "@cloudflare/workers-oauth-provider": "1.2.3",
         "@cloudflare/workers-types": "5.20261217.1",
         "@modelcontextprotocol/client": "2.3.1",

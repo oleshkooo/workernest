@@ -7,13 +7,13 @@ import { registerSkill } from './skill'
 import { registerViews } from './view'
 
 export function buildMcpServer(
-    { name, version, instructions, skill }: Pick<McpOptions, 'name' | 'version' | 'instructions' | 'skill'>,
+    { name, version, icons, instructions, skill }: Pick<McpOptions, 'name' | 'version' | 'icons' | 'instructions' | 'skill'>,
     catalog: ToolCatalog,
     scope: ToolScope,
 ): McpServer {
     const { container } = scope.context
     const text = typeof instructions === 'function' ? instructions(container) : instructions
-    const server = new McpServer({ name, version }, text === undefined ? {} : { instructions: text })
+    const server = new McpServer({ name, version, icons }, text === undefined ? {} : { instructions: text })
     const tools = catalog.collectTools(container)
     registerTools(server, tools, scope)
     registerViews(server, tools)

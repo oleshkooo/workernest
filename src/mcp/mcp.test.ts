@@ -74,7 +74,7 @@ describe('serveMcp', () => {
             inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
         })
         expect(tools.filter(tool => '_meta' in tool)).toEqual([])
-        expect(client.getServerVersion()).toMatchObject({ name: 'things', version: '1.2.3' })
+        expect(client.getServerVersion()).toMatchObject({ name: 'things', version: '1.2.3', icons: mcpOptions.icons })
         expect(client.getInstructions()).toBe('Dates are local to UTC.')
         expect(await call(client, 'list_things')).toEqual({ isError: false, text: 'Things: 0.', data: { things: [] } })
     })
